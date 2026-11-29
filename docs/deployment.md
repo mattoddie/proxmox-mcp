@@ -168,7 +168,7 @@ Running Docker directly on a Proxmox node is possible but not recommended by Pro
 
 ## Running without Docker
 
-Docker is the main way to run proxmox-mcp, but the server is a single static Go binary with no runtime dependencies.
+Docker suits a long-running service shared by several clients. For a single machine, Homebrew or a release binary is simpler: the server is a single static Go binary with no runtime dependencies.
 
 ### With Homebrew
 
