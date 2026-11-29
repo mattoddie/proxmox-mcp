@@ -5,20 +5,21 @@ This guide takes you from nothing to asking your first question about your Proxm
 - [What you need](#what-you-need)
 - [1. Find your Proxmox URL](#1-find-your-proxmox-url)
 - [2. Create a user and API token](#2-create-a-user-and-api-token)
-- [3. Run the server](#3-run-the-server)
-- [4. Connect your assistant](#4-connect-your-assistant)
-- [5. Ask something](#5-ask-something)
+- [3. Install and connect](#3-install-and-connect)
+  - [Option A: Homebrew (macOS or Linux)](#option-a-homebrew-macos-or-linux)
+  - [Option B: Docker (a long-running service)](#option-b-docker-a-long-running-service)
+- [4. Ask something](#4-ask-something)
 - [Next steps](#next-steps)
 
 ## What you need
 
 - **Proxmox VE 8 or 9**, either a single node or a cluster. See [Compatibility](compatibility.md) for details.
 - **Shell access to a node as root**, or a web UI login with permission to manage users, to create the API token.
-- **A machine that runs Docker** and can reach a Proxmox node on port 8006. This could be a NAS, a home server, a small VM or container on the cluster itself, or your laptop. The image supports both `amd64` and `arm64`.
+- **Somewhere to run the server** that can reach a Proxmox node on port 8006. With Homebrew, that's the macOS or Linux machine your assistant runs on. With Docker, it could be a NAS, a home server, a small VM or container on the cluster itself, or your laptop. The image supports both `amd64` and `arm64`.
 - **An MCP client**, such as [Claude Code](https://claude.com/claude-code), Claude Desktop, VS Code, Cursor or Codex.
 
 > [!TIP]
-> **No Docker?** On Claude Desktop, install the [extension bundle](clients.md#claude-desktop) instead. For other clients, each release also has plain binaries for macOS, Linux and Windows. See [Running without Docker](deployment.md#running-without-docker) and [connecting a client to the binary](clients.md#without-docker). On macOS or Linux, `brew install mattoddie/tap/proxmox-mcp` installs it with Homebrew.
+> **Using Claude Desktop?** Install the [extension bundle](clients.md#claude-desktop) and fill in its settings form after step 2. It needs neither Homebrew nor Docker. Each release also has plain binaries for macOS, Linux and Windows. See [Download a release binary](deployment.md#download-a-release-binary).
 
 ## 1. Find your Proxmox URL
 
@@ -104,7 +105,36 @@ Some notes:
 
 If you leave Privilege Separation ticked, also add **API Token Permission** entries for `mcp@pve!mcp` with the same paths and roles.
 
-## 3. Run the server
+## 3. Install and connect
+
+Pick one of these. Homebrew is simplest on a single machine: your MCP client starts the server when it needs it, over stdio. Docker suits a long-running service that several clients share over HTTP.
+
+### Option A: Homebrew (macOS or Linux)
+
+Install the server with [Homebrew](https://brew.sh):
+
+```sh
+brew install mattoddie/tap/proxmox-mcp
+```
+
+Then add it to **Claude Code**, with the token from step 2 and the node certificate's SHA-256 fingerprint. To find the fingerprint, open **Node → System → Certificates** in the Proxmox web UI, select the certificate the web UI uses (`pveproxy-ssl.pem` if there is one, otherwise `pve-ssl.pem`) and copy it from **View Certificate**. Other ways to check the certificate are in [Configuration](configuration.md#verifying-the-proxmox-certificate).
+
+```sh
+claude mcp add proxmox \
+  --env PROXMOX_URL=https://192.168.1.10:8006 \
+  --env 'PROXMOX_TOKEN_ID=mcp@pve!mcp' \
+  --env PROXMOX_TOKEN_SECRET=<token-secret> \
+  --env PROXMOX_TLS_FINGERPRINT=<fingerprint> \
+  -- "$(brew --prefix)/bin/proxmox-mcp"
+```
+
+There's nothing to keep running and no `MCP_AUTH_TOKEN` to set. Run `claude mcp list` to check that `proxmox` shows as connected. `brew upgrade` picks up new releases. For VS Code, Cursor, Codex and other clients, see [Without Docker](clients.md#without-docker).
+
+### Option B: Docker (a long-running service)
+
+Run it once on a server or NAS and connect any number of clients over HTTP.
+
+#### Run the server
 
 Create a folder and download the compose file and the example settings:
 
@@ -150,9 +180,9 @@ curl http://<docker-host>:8080/health
 ```
 
 > [!TIP]
-> `/health` only shows that the server is running. It doesn't contact Proxmox. A wrong URL, token or certificate setting shows up as an error the first time a tool is used, so step 5 is the real test.
+> `/health` only shows that the server is running. It doesn't contact Proxmox. A wrong URL, token or certificate setting shows up as an error the first time a tool is used, so step 4 is the real test.
 
-## 4. Connect your assistant
+#### Connect your assistant
 
 For **Claude Code**:
 
@@ -163,7 +193,7 @@ claude mcp add --transport http proxmox http://<docker-host>:8080/mcp \
 
 Run `claude mcp list` to check that `proxmox` shows as connected. For other clients, see [Connecting MCP clients](clients.md).
 
-## 5. Ask something
+## 4. Ask something
 
 Start a new conversation and try:
 
@@ -179,5 +209,5 @@ If something goes wrong, the tool's error message usually says what to fix. [Tro
 
 - **Let it make changes.** Give the token the permissions it needs, set `PROXMOX_ALLOW_WRITES=true`, and read [Security](security.md) first.
 - **Expose fewer tools** with `PROXMOX_TOOLSETS` for a faster, more focused assistant. See [Configuration](configuration.md#keeping-the-tool-list-small).
-- **Put it behind HTTPS** if it's reachable outside your LAN. See [Deployment](deployment.md#tls-with-a-reverse-proxy).
+- **Put it behind HTTPS** if you run it with Docker and it's reachable outside your LAN. See [Deployment](deployment.md#tls-with-a-reverse-proxy).
 - **Learn what it can do** in [Using proxmox-mcp](usage.md) and the [tool reference](tools.md).
