@@ -17,6 +17,10 @@ An open-source [Model Context Protocol](https://modelcontextprotocol.io) server 
 
 [Quick start](#quick-start) · [Documentation](https://proxmox-mcp.mattoddie.dev/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
 
+<a href="https://www.youtube.com/watch?v=AaELYyI7VnY"><img src="docs/assets/trailer.jpg" alt="Watch the proxmox-mcp trailer on YouTube (1:58)" width="640"></a>
+
+▶️ **[Watch the two-minute trailer](https://www.youtube.com/watch?v=AaELYyI7VnY)**
+
 </div>
 
 ---
