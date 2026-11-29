@@ -6,7 +6,7 @@
 
 **Talk to your Proxmox cluster.**
 
-An open-source [Model Context Protocol](https://modelcontextprotocol.io) server for **Proxmox VE**. It lets Claude and other AI assistants monitor and manage your nodes, VMs, containers, storage, backups, firewall and more, all from one Docker container.
+An open-source [Model Context Protocol](https://modelcontextprotocol.io) server for **Proxmox VE**. It lets Claude and other AI assistants monitor and manage your nodes, VMs, containers, storage, backups, firewall and more. Install it with Homebrew, run it in Docker, or add it to Claude Desktop in one click.
 
 [![CI](https://github.com/mattoddie/proxmox-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/mattoddie/proxmox-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/mattoddie/proxmox-mcp?sort=semver)](https://github.com/mattoddie/proxmox-mcp/releases)
@@ -35,8 +35,11 @@ Ask about your cluster in plain English. The assistant picks from **300+ tools**
 
 ## Highlights
 
-- **🐳 Docker-first.** There's one small, distroless image (`ghcr.io/mattoddie/proxmox-mcp`) for `linux/amd64` and `linux/arm64`. It serves Streamable HTTP for a long-running service, or stdio for `docker run -i`. Each release also has plain binaries for macOS, Linux and Windows on `amd64` and `arm64`.
-- **🖱️ One-click Claude Desktop install.** Each release has an MCP Bundle (`.mcpb`) for macOS, Windows and Linux: open it and fill in a settings form. No Docker needed.
+- **📦 Install it your way.** It's a single static binary with no dependencies:
+  - `brew install mattoddie/tap/proxmox-mcp` on macOS or Linux.
+  - A small distroless Docker image (`ghcr.io/mattoddie/proxmox-mcp`) for `linux/amd64` and `linux/arm64`, serving Streamable HTTP for a long-running service.
+  - A one-click MCP Bundle (`.mcpb`) for Claude Desktop on macOS, Windows and Linux: open it and fill in a settings form.
+  - Plain binaries for macOS, Linux and Windows on `amd64` and `arm64`.
 - **🛡️ Safe by default.** The server is read-only unless you turn on writes. Deleting needs a second switch, and running commands inside guests needs a third. Tools that aren't allowed aren't registered at all, destructive tools are labelled so your MCP client asks before running them, every change can be previewed with `dry_run` and recorded in an audit log, and passwords and keys are redacted from output.
 - **🧰 Broad coverage.** It covers 19 toolsets: cluster, nodes, VMs, containers, guest agent, snapshots, storage, backups, tasks, access control, firewall, HA, SDN, Ceph, pools, replication, notifications, hardware and a raw API tool.
 - **⏱️ Task-aware.** Long operations such as starts, clones, migrations and backups run as Proxmox tasks. Tools wait for them and report the result with the end of the task log, or hand back the task ID to follow up later.
@@ -47,7 +50,7 @@ Ask about your cluster in plain English. The assistant picks from **300+ tools**
 
 ## Quick start
 
-You need Docker, a Proxmox VE 8 or 9 server or cluster, and an MCP client such as [Claude Code](https://claude.com/claude-code).
+You need a Proxmox VE 8 or 9 server or cluster, and an MCP client such as [Claude Code](https://claude.com/claude-code).
 
 **1. Create an API token.** On any node, as root, create a read-only user and token:
 
@@ -59,7 +62,36 @@ pveum user token add mcp@pve mcp --privsep 0
 
 Copy the token secret from the output. You can't see it again later. [Getting started](docs/getting-started.md#2-create-a-user-and-api-token) explains the options, including a token that can make changes.
 
-**2. Start the server.**
+**2. Get the node's certificate fingerprint.** Proxmox uses a self-signed certificate, so the server pins it rather than skipping the check. Run this on the node, or copy it from **Node → System → Certificates**:
+
+```sh
+openssl x509 -in /etc/pve/local/pve-ssl.pem -noout -fingerprint -sha256
+```
+
+If the web UI uses a custom or ACME certificate, use `/etc/pve/local/pveproxy-ssl.pem` instead. [Verifying the Proxmox certificate](docs/configuration.md#verifying-the-proxmox-certificate) covers the other options.
+
+**3. Install and connect.** Pick one of these.
+
+### With Homebrew (macOS or Linux)
+
+Your MCP client starts the server when it needs it, over stdio. There's nothing to keep running and no `MCP_AUTH_TOKEN` to set.
+
+```sh
+brew install mattoddie/tap/proxmox-mcp
+
+claude mcp add proxmox \
+  --env PROXMOX_URL=https://192.168.1.10:8006 \
+  --env 'PROXMOX_TOKEN_ID=mcp@pve!mcp' \
+  --env PROXMOX_TOKEN_SECRET=<token-secret> \
+  --env PROXMOX_TLS_FINGERPRINT=<fingerprint> \
+  -- "$(brew --prefix)/bin/proxmox-mcp"
+```
+
+Now ask *"How's my Proxmox cluster doing?"* in Claude Code. `brew upgrade` picks up new releases. For VS Code, Cursor or Codex, see [Without Docker](docs/clients.md#without-docker).
+
+### With Docker (a long-running service)
+
+Run it once on a server or NAS and connect any number of clients over HTTP.
 
 ```sh
 mkdir proxmox-mcp && cd proxmox-mcp
@@ -70,26 +102,22 @@ curl -fsSL https://raw.githubusercontent.com/mattoddie/proxmox-mcp/main/example.
 # Proxmox certificate (required for https): PROXMOX_TLS_FINGERPRINT (recommended; the
 # SHA-256 fingerprint from Node > System > Certificates), or PROXMOX_VERIFY_SSL=false
 docker compose up -d
-```
 
-**3. Connect your assistant.**
-
-```sh
 claude mcp add --transport http proxmox http://<docker-host>:8080/mcp \
   --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
 
-Now ask *"How's my Proxmox cluster doing?"* in Claude Code.
+For other clients, see [Connecting MCP clients](docs/clients.md). Docker also has a [stdio mode](docs/clients.md#stdio-mode) with `docker run -i`.
 
-**On Claude Desktop?** Skip Docker: download the `.mcpb` bundle for your computer from the [latest release](https://github.com/mattoddie/proxmox-mcp/releases/latest), open it, and fill in the settings form. See [Claude Desktop](docs/clients.md#claude-desktop).
+### Claude Desktop in one click
 
-Using **VS Code, Cursor or Codex**? See [Connecting MCP clients](docs/clients.md). Prefer not to run a service? Use [stdio mode](docs/clients.md#stdio-mode) with `docker run -i`, or a [release binary](docs/deployment.md#running-without-docker) without Docker. On macOS or Linux: `brew install mattoddie/tap/proxmox-mcp`.
+Download the `.mcpb` bundle for your computer from the [latest release](https://github.com/mattoddie/proxmox-mcp/releases/latest), open it, and fill in the settings form. No Docker needed. See [Claude Desktop](docs/clients.md#claude-desktop).
 
 proxmox-mcp is listed in the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.mattoddie/proxmox-mcp) as `io.github.mattoddie/proxmox-mcp`, so clients that browse the registry can install it (as the Docker image over stdio, or as a Claude Desktop bundle) and ask for the settings.
 
 ## Turning on changes
 
-Out of the box the assistant can look but not touch. To let it make changes, add these to `.env` and run `docker compose up -d`:
+Out of the box the assistant can look but not touch. To let it make changes, set these variables. With Homebrew, add them as more `--env` options to `claude mcp add`, or to `env` in your client's config. With Docker, add them to `.env` and run `docker compose up -d`.
 
 ```sh
 PROXMOX_ALLOW_WRITES=true    # start/stop guests, create, clone, migrate, reconfigure, snapshot, back up…
