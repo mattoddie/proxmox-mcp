@@ -41,6 +41,59 @@ for (const [file, slug] of wanted) {
   else console.warn(`sync-docs: warning: ${file} not found, skipping /docs/${slug ? `${slug}/` : ""}`);
 }
 
+/**
+ * Search-result text for the main pages, by slug. Without an entry, a page's
+ * description is its first paragraph, which often reads badly out of context.
+ * Keep descriptions under 160 characters and say what someone searching would
+ * want to find.
+ */
+const SEO = {
+  "": {
+    title: "proxmox-mcp documentation: the Proxmox VE MCP server",
+    description:
+      "Documentation for proxmox-mcp, the open-source MCP server for Proxmox VE: setup, MCP clients, configuration, every tool, security and troubleshooting.",
+  },
+  "getting-started": {
+    title: "Getting started with the Proxmox MCP server | proxmox-mcp",
+    description:
+      "Set up proxmox-mcp, the Proxmox VE MCP server, in about ten minutes: create a least-privilege API token, install it with Homebrew or Docker and connect Claude.",
+  },
+  clients: {
+    title: "Connect Claude and other MCP clients to Proxmox | proxmox-mcp",
+    description:
+      "Connect proxmox-mcp to Claude Code, Claude Desktop, VS Code, Cursor or Codex, over Streamable HTTP or stdio, with Docker or the Claude Desktop extension.",
+  },
+  configuration: {
+    description:
+      "Every proxmox-mcp setting: Proxmox URL, API token or password, certificate checks, write, delete and exec switches, audit log, toolsets and Docker secrets.",
+  },
+  usage: {
+    description:
+      "Example questions to ask about your Proxmox VE cluster, the built-in prompts, tasks, how changes and dry runs work, running commands in guests and tips.",
+  },
+  tools: {
+    title: "Proxmox MCP tool reference | proxmox-mcp",
+    description:
+      "Every proxmox-mcp tool and prompt with its arguments: nodes, VMs, containers, guest agent, snapshots, storage, backups, firewall, HA, SDN, Ceph and access.",
+  },
+  deployment: {
+    description:
+      "Run proxmox-mcp well: Docker Compose, image tags and upgrades, building from source, TLS behind a reverse proxy, hardening, and running on the cluster itself.",
+  },
+  security: {
+    description:
+      "How to give an AI assistant safe access to Proxmox VE: the threat model, write, delete and exec switches, scoping the API token and recommended setups.",
+  },
+  compatibility: {
+    description:
+      "Proxmox VE versions proxmox-mcp supports (9.x and 8.x), login methods, storage, Ceph and Proxmox Backup Server, the guest agent and known gaps.",
+  },
+  troubleshooting: {
+    description:
+      "Fix common proxmox-mcp problems: a restarting container, clients that can't connect, login, permission and certificate errors, guest agent errors and tasks.",
+  },
+};
+
 const ALERTS = {
   NOTE: "note",
   TIP: "tip",
@@ -110,11 +163,18 @@ function convert(file, slug) {
   const firstParagraph = md.split("\n\n").find((p) => p.trim() && !/^[#|<:`-]/.test(p.trim()));
   let description = firstParagraph ? plain(firstParagraph) : "";
   if (description.length > 160) description = `${description.slice(0, 157).replace(/\s+\S*$/, "")}…`;
+  const seo = SEO[slug] ?? {};
+  if (seo.description) {
+    if (seo.description.length > 160) throw new Error(`${file}: SEO description is over 160 characters`);
+    description = seo.description;
+  }
 
   const frontmatter = [
     "---",
     `title: ${JSON.stringify(title)}`,
     description && `description: ${JSON.stringify(description)}`,
+    // Starlight lets a page's own <title> replace the default "Title | proxmox-mcp".
+    seo.title && `head:\n  - tag: title\n    content: ${JSON.stringify(seo.title)}`,
     `editUrl: ${JSON.stringify(`${GITHUB}/edit/main/${file}`)}`,
     "---",
     `<!-- Generated from ${file} by scripts/sync-docs.mjs. Edit that file instead. -->`,
