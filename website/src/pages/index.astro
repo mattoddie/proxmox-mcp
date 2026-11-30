@@ -5,7 +5,7 @@ import { DESCRIPTION as description } from "../lib/llms";
 
 const GITHUB = "https://github.com/mattoddie/proxmox-mcp";
 const title = "proxmox-mcp: Proxmox MCP server for Claude and AI assistants";
-const VIDEO = { id: "AaELYyI7VnY", title: "Talk to your Proxmox cluster with AI: the proxmox-mcp trailer", seconds: 118 };
+const VIDEO = { id: "alCADtl8OEI", title: "Talk to your Proxmox cluster with AI: the proxmox-mcp trailer", seconds: 138 };
 
 const toolsetIcons: Record<string, string> = {
   cluster: "🧭",
@@ -112,7 +112,7 @@ const brewConnectSnippet = `claude mcp add proxmox \\
         name: VIDEO.title,
         description: "Ask your Proxmox cluster questions in plain English, and let your AI assistant fix what it finds.",
         thumbnailUrl: new URL("/trailer-poster.jpg", Astro.site).href,
-        uploadDate: "2026-11-29",
+        uploadDate: "2026-11-30",
         duration: `PT${Math.floor(VIDEO.seconds / 60)}M${VIDEO.seconds % 60}S`,
         embedUrl: `https://www.youtube-nocookie.com/embed/${VIDEO.id}`,
         contentUrl: `https://www.youtube.com/watch?v=${VIDEO.id}`,
@@ -316,7 +316,7 @@ const brewConnectSnippet = `claude mcp add proxmox \\
           <a class="trailer-play" href={`https://www.youtube.com/watch?v=${VIDEO.id}`} data-video={VIDEO.id} data-title={VIDEO.title}>
             <img src="/trailer-poster.jpg" width="1280" height="720" alt="" loading="lazy" decoding="async" />
             <span class="trailer-btn" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg></span>
-            <span class="trailer-label">Play the trailer <span>1:58</span></span>
+            <span class="trailer-label">Play the trailer <span>2:18</span></span>
           </a>
         </div>
       </section>
