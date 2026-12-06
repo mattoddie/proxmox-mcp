@@ -358,8 +358,9 @@ func TestReferencePrompts(t *testing.T) {
 	// Invalid arguments are refused like the original server's.
 	_, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "capacity_planning", Arguments: map[string]string{"timeframe": "x"}})
 	match(t, errString(err), `Invalid arguments for prompt capacity_planning: Invalid option: expected one of "day"\|"week"\|"month"\|"year" at timeframe`)
+	// The SDK refuses a missing required argument before the handler runs.
 	_, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "troubleshoot_guest", Arguments: map[string]string{}})
-	match(t, errString(err), `Invalid arguments for prompt troubleshoot_guest: Invalid input: expected string, received undefined at guest`)
+	match(t, errString(err), `missing required argument "guest" for prompt "troubleshoot_guest"`)
 }
 
 func errString(err error) string {
