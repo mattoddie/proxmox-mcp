@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-12
+
+A patch release with Go 1.27.5's security fixes and an MCP Go SDK fix for integer arguments. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
+
 ### Fixed
 
 - Integer arguments written as `3.0` or `1e2` are accepted again. Updated the official MCP Go SDK to 1.9.1, which fixes this regression from 1.9.0.
@@ -192,7 +196,8 @@ These changes align tool, argument and setting names with the other mattoddie MC
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/mattoddie/proxmox-mcp/compare/v0.6.0...v0.7.0
