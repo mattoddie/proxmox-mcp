@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+### Security
+
+- Built with Go 1.27.5, which fixes five vulnerabilities in the standard library's `net/http`, `encoding/json` and media type parsing (GO-2026-7037, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052).
+
 ## [0.7.2] - 2026-12-06
 
 A maintenance release with updated dependencies. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
