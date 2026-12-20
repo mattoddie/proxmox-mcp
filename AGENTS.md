@@ -16,7 +16,7 @@ make docs-check   # CI's check that the generated files match the code
 - `cmd/proxmox-mcp/`: the server binary
 - `internal/tools/`: the MCP tools, grouped by toolset
 - `internal/proxmox/`: the Proxmox VE API client
-- `docs/`: the user docs. `website/` (the site at proxmox-mcp.mattoddie.dev) copies them in at build time, so edit `docs/`, not the website.
+- `docs/`: the user docs. `website/` (the site at mcp.mattoddie.dev/proxmox) copies them in at build time, so edit `docs/`, not the website.
 
 ## Rules
 

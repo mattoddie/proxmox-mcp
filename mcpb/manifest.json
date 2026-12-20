@@ -13,8 +13,8 @@
     "type": "git",
     "url": "https://github.com/mattoddie/proxmox-mcp"
   },
-  "homepage": "https://proxmox-mcp.mattoddie.dev",
-  "documentation": "https://proxmox-mcp.mattoddie.dev/docs/clients/#claude-desktop",
+  "homepage": "https://mcp.mattoddie.dev/proxmox/",
+  "documentation": "https://mcp.mattoddie.dev/proxmox/docs/clients/#claude-desktop",
   "support": "https://github.com/mattoddie/proxmox-mcp/issues",
   "icon": "icon.png",
   "server": {

@@ -1,6 +1,6 @@
 # proxmox-mcp website
 
-The site at [proxmox-mcp.mattoddie.dev](https://proxmox-mcp.mattoddie.dev): a hand-built landing page at `/` and the documentation at `/docs/`, built with [Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
+The site at [mcp.mattoddie.dev/proxmox](https://mcp.mattoddie.dev/proxmox/): a hand-built landing page at `/proxmox/` and the documentation at `/proxmox/docs/`, built with [Astro](https://astro.build) and [Starlight](https://starlight.astro.build).
 
 ```sh
 cd website
@@ -16,6 +16,7 @@ npm run build     # static site in dist/
 | `src/pages/index.astro` | The landing page (HTML, CSS and a little JS, no framework) |
 | `src/lib/tools.ts` | Reads tool and toolset counts (read, write, delete and exec) from `../docs/tools.md` at build time |
 | `scripts/sync-docs.mjs` | Copies `../docs/*.md`, `CONTRIBUTING.md`, `CHANGELOG.md` and `SECURITY.md` into Starlight, runs before every `dev` and `build` |
+| `site.config.mjs` | Where the site is published: the hub's address and the `/proxmox` path |
 | `astro.config.mjs` | Starlight config: sidebar, logo, social links |
 | `src/styles/docs.css` | Brand colours for the docs theme |
 | `src/pages/llms.txt.ts`, `src/pages/llms-full.txt.ts` | [`/llms.txt`](https://llmstxt.org) and `/llms-full.txt` for AI assistants, built from the same docs (shared code in `src/lib/llms.ts`). Add new docs pages to `ORDER` there, matching the sidebar |
@@ -34,6 +35,8 @@ chromium --headless --disable-gpu --hide-scrollbars --window-size=1200,630 \
 
 ## Deployment
 
+The site is served at `mcp.mattoddie.dev/proxmox/`. The hub ([mattoddie/mcp](https://github.com/mattoddie/mcp)) owns that hostname and proxies `/proxmox/*` to this Pages project at `proxmox-mcp.pages.dev`, dropping the `/proxmox` prefix. So the built files sit at the root of `dist/`, and every link carries the prefix: Astro adds it from `base` (use `import.meta.env.BASE_URL` in pages, never a bare `/`), and `scripts/sync-docs.mjs` adds it to links between docs. The old address, `proxmox-mcp.mattoddie.dev`, redirects to the new one.
+
 Cloudflare Pages builds the site from this folder on every push. Pushes to `main` deploy to production, and pull requests get a preview URL. It only rebuilds when `website/`, `docs/`, `CHANGELOG.md`, `CONTRIBUTING.md` or `SECURITY.md` changes, because the site publishes those root files too.
 
 | Setting | Value |
@@ -43,4 +46,4 @@ Cloudflare Pages builds the site from this folder on every push. Pushes to `main
 | Output directory | `dist` |
 | Node version | `NODE_VERSION=24` |
 | Build watch paths | Include `website/*`, `docs/*`, `CHANGELOG.md`, `CONTRIBUTING.md` and `SECURITY.md` |
-| Custom domain | `proxmox-mcp.mattoddie.dev` |
+| Served at | `mcp.mattoddie.dev/proxmox/`, through the hub's proxy |
