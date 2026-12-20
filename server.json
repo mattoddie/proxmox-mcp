@@ -7,7 +7,7 @@
     "url": "https://github.com/mattoddie/proxmox-mcp",
     "source": "github"
   },
-  "websiteUrl": "https://proxmox-mcp.mattoddie.dev",
+  "websiteUrl": "https://mcp.mattoddie.dev/proxmox/",
   "version": "0.0.0-dev",
   "packages": [
     {

@@ -60,7 +60,7 @@ Commands:
   healthcheck  Exit 0 if the HTTP server answers /health (for Docker HEALTHCHECK)
   version      Print the version
 
-Configuration is by environment variable; see https://proxmox-mcp.mattoddie.dev/docs/configuration/
+Configuration is by environment variable; see https://mcp.mattoddie.dev/proxmox/docs/configuration/
 `
 
 func serve() error {

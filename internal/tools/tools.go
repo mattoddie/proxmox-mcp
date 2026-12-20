@@ -321,5 +321,5 @@ func CheckDenyTools(deny map[string]bool) error {
 		return nil
 	}
 	sort.Strings(unknown)
-	return fmt.Errorf("Unknown tool %s in PROXMOX_DENY_TOOLS; use the names in the tool reference (https://proxmox-mcp.mattoddie.dev/docs/tools/), such as proxmox_delete_vm", strings.Join(unknown, ", "))
+	return fmt.Errorf("Unknown tool %s in PROXMOX_DENY_TOOLS; use the names in the tool reference (https://mcp.mattoddie.dev/proxmox/docs/tools/), such as proxmox_delete_vm", strings.Join(unknown, ", "))
 }

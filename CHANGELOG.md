@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+### Changed
+
+- The website and docs moved to [mcp.mattoddie.dev/proxmox](https://mcp.mattoddie.dev/proxmox/), next to the other MCP servers. The old address, proxmox-mcp.mattoddie.dev, redirects there.
+
 ## [0.7.3] - 2026-12-12
 
 A patch release with Go 1.27.5's security fixes and an MCP Go SDK fix for integer arguments. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.

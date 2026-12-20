@@ -1,5 +1,6 @@
-# Cloudflare Pages also serves this site at proxmox-mcp.pages.dev and at a preview address per
-# branch. Keep those copies out of search results so only https://proxmox-mcp.mattoddie.dev is indexed.
+# Cloudflare Pages serves this site at proxmox-mcp.pages.dev and at a preview address per branch.
+# Keep those copies out of search results so only https://mcp.mattoddie.dev/proxmox/ is indexed: the
+# hub's proxy fetches from proxmox-mcp.pages.dev and drops this header from what it passes on.
 https://:project.pages.dev/*
   X-Robots-Tag: noindex
 
