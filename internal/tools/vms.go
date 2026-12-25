@@ -685,6 +685,14 @@ func deleteVMRefusal(g proxmox.GuestRef, a *Obj) error {
 	return nil
 }
 
+// updateVMRefusal refuses a config update that would destroy the disks it removes.
+func updateVMRefusal(a *Obj) error {
+	if extra := a.ObjAt("extra"); extra != nil && extra.Has("force") {
+		return errors.New("`force` (physically deleting disks) is not allowed here; use proxmox_unlink_vm_disk")
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------- tools
 
 func registerVms(c *Context) {
@@ -1425,11 +1433,14 @@ func registerVms(c *Context) {
 		Destructive: True,
 		Input:       updateInput,
 		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			if err := updateVMRefusal(a); err != nil {
+				return question{}, err
+			}
 			return c.unusedVolumesQuestion(ctx, a, vm)
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
-			if extra := a.ObjAt("extra"); extra != nil && extra.Has("force") {
-				return nil, errors.New("`force` (physically deleting disks) is not allowed here; use proxmox_unlink_vm_disk")
+			if err := updateVMRefusal(a); err != nil {
+				return nil, err
 			}
 			g, err := vm(ctx, a)
 			if err != nil {

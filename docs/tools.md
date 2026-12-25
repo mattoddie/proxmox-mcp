@@ -4858,7 +4858,7 @@ Create a replication job for a guest (pass `guest` and `target`; the job number 
 
 🔴 delete · destructive
 
-Mark a replication job for removal. The job then removes its replication snapshots (and, unless keep is set, the replicated volumes on the target) and deletes itself on its next run. force removes only the config entry without cleanup.
+Mark a replication job for removal. The job then removes its replication snapshots (and, unless keep is set, the replicated volumes on the target) and deletes itself on its next run. force removes only the config entry without cleanup. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4866,6 +4866,7 @@ Mark a replication job for removal. The job then removes its replication snapsho
 | `keep` | boolean |  | Keep the replicated data on the target node |
 | `force` | boolean |  | Remove the job config immediately without any cleanup |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_run_replication_job
 

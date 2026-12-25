@@ -108,7 +108,7 @@ Each line is one call of a write, delete or exec tool, of `proxmox_api_request` 
 | `arguments` | The arguments, with passwords, keys and other secrets `<redacted>`. |
 | `requests` | The requests that change state that were actually sent: method, path and HTTP status (`null` if no response arrived). Reads aren't listed, and nothing from the responses is logged. |
 | `previewed` | For a dry run, the request that was previewed and not sent. |
-| `outcome` | `ok`, `error`, `asked_user` when the tool asked you to confirm and the client calls back with your answer (that call gets its own entry), or `declined` when you said no. With clients on protocol versions before 2026-07-28 the question and answer happen inside one call, which gets a single entry. |
+| `outcome` | `ok`, `error`, `asked_user` when the tool asked you to confirm (your answer gets its own entry), or `declined` when you said no. |
 | `confirmed_by` | For a call that needed your confirmation, who agreed to it: `user` when you said yes through the client, or `argument` when the model passed `confirm: true` because the client can't ask. |
 | `error` | The error message, when `outcome` is `error`. |
 

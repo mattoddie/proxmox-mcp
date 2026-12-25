@@ -395,6 +395,20 @@ var (
 	cephUnitRe       = regexp.MustCompile(`^ceph-(mon|mgr|mds|osd)@(.+?)(\.service)?$`)
 )
 
+// createOSDParams builds the request of proxmox_create_ceph_osd.
+func createOSDParams(a *Obj) (*Obj, error) {
+	return definedExtra(js.O(
+		"dev", a.Get("dev"),
+		"crush-device-class", a.Get("device_class"),
+		"db_dev", a.Get("db_dev"),
+		"db_dev_size", a.Get("db_dev_size"),
+		"wal_dev", a.Get("wal_dev"),
+		"wal_dev_size", a.Get("wal_dev_size"),
+		"encrypted", a.Get("encrypted"),
+		"osds-per-device", a.Get("osds_per_device"),
+	), a.Get("extra"))
+}
+
 func registerCeph(c *Context) {
 	client := c.Client
 
@@ -878,25 +892,25 @@ func registerCeph(c *Context) {
 			P("extra", extraArg),
 		},
 		Confirm: func(ctx context.Context, a *Obj) (question, error) {
-			var devices []string
-			for _, k := range []string{"dev", "db_dev", "wal_dev"} {
-				if a.Truthy(k) {
-					devices = append(devices, a.Str(k))
+			if _, err := createOSDParams(a); err != nil {
+				return question{}, err
+			}
+			node := a.Str("node")
+			text, record := c.describeDevices(ctx, node, []string{a.Str("dev")})
+			text = "Create a Ceph OSD on node " + quoted(node) + "? ALL DATA is erased on " + text + "."
+			records := []any{record}
+			// Proxmox only adds a volume or partition to these: other OSDs can share them.
+			for _, extra := range []struct{ key, label string }{{"db_dev", "DB"}, {"wal_dev", "WAL"}} {
+				if a.Truthy(extra.key) {
+					dev, record := c.describeDevices(ctx, node, []string{a.Str(extra.key)})
+					text += " Its " + extra.label + " goes on " + dev + ", which keeps any Ceph volumes or partitions already on it."
+					records = append(records, record)
 				}
 			}
-			return c.eraseDevicesQuestion(ctx, "Create a Ceph OSD", a.Str("node"), devices), nil
+			return question{text + cannotUndo, records}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
-			params, err := definedExtra(js.O(
-				"dev", a.Get("dev"),
-				"crush-device-class", a.Get("device_class"),
-				"db_dev", a.Get("db_dev"),
-				"db_dev_size", a.Get("db_dev_size"),
-				"wal_dev", a.Get("wal_dev"),
-				"wal_dev_size", a.Get("wal_dev_size"),
-				"encrypted", a.Get("encrypted"),
-				"osds-per-device", a.Get("osds_per_device"),
-			), a.Get("extra"))
+			params, err := createOSDParams(a)
 			if err != nil {
 				return nil, err
 			}

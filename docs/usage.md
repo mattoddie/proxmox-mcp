@@ -159,7 +159,7 @@ Tools that destroy data ask you before going ahead. Your MCP client shows the qu
 | Deleting a guest | `proxmox_delete_vm`, `proxmox_delete_container` |
 | Destroying a guest's disks | `proxmox_unlink_vm_disk` with `destroy` or an `unusedN` disk, and `proxmox_update_vm_config` or `proxmox_update_container_config` deleting an `unusedN` entry |
 | Losing changes or a snapshot | `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_restore_backup` over an existing guest |
-| Deleting backups or volumes | `proxmox_delete_backup`, `proxmox_prune_backups`, `proxmox_delete_volume` |
+| Deleting backups, volumes or replicated copies | `proxmox_delete_backup`, `proxmox_prune_backups`, `proxmox_delete_volume`, `proxmox_delete_replication_job` without `keep` or `force` |
 | Erasing disks or storage | `proxmox_wipe_disk`, `proxmox_init_disk_gpt`, `proxmox_create_disk_storage`, `proxmox_delete_disk_storage`, `proxmox_create_ceph_osd`, `proxmox_delete_ceph_osd`, `proxmox_delete_ceph_pool`, `proxmox_delete_ceph_fs` |
 
 Tick the box and accept to go ahead. Declining or dismissing it changes nothing, and the model is told not to try again unless you ask. The answer only counts once, for that exact call, and only while things are as you were shown them: if the model changes the arguments, or the guest's configuration changes before you answer, you're asked again. It expires after 10 minutes. The same tools don't ask when a call destroys nothing, such as detaching a disk or restoring to a new VMID, and [dry runs](#previewing-changes-with-dry_run) never ask.

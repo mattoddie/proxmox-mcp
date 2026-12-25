@@ -13,7 +13,10 @@ const confirmBackup = "local:backup/vzdump-qemu-101-2026_01_01-02_00_00.vma.zst"
 
 // mockConfirmDetails adds the reads the questions take their details from.
 func mockConfirmDetails(env *testEnv) {
-	env.mock.Reply("GET", `^/nodes/pve2/qemu/101/config$`, `{"name":"db","scsi0":"local-lvm:vm-101-disk-0,size=100G","unused0":"local-lvm:vm-101-disk-1","ide2":"local:iso/debian.iso,media=cdrom","scsi5":"/dev/disk/by-id/example,size=1T","digest":"aaa"}`)
+	env.mock.Reply("GET", `^/nodes/pve2/qemu/101/pending$`, `[{"key":"name","value":"db"},{"key":"scsi0","value":"local-lvm:vm-101-disk-0,size=100G"},{"key":"unused0","value":"local-lvm:vm-101-disk-1"},{"key":"ide2","value":"local:iso/debian.iso,media=cdrom"},{"key":"scsi5","value":"/dev/disk/by-id/example,size=1T"},{"key":"digest","value":"aaa"}]`)
+	env.mock.Reply("GET", `^/nodes/pve1/qemu/100/pending$`, `[{"key":"scsi0","value":"local-lvm:vm-100-disk-0,size=32G"}]`)
+	env.mock.Reply("GET", `^/nodes/pve1/lxc/200/pending$`, `[{"key":"rootfs","value":"local-lvm:vm-200-disk-0,size=8G"}]`)
+	env.mock.Reply("GET", `^/cluster/replication/100-0$`, `{"id":"100-0","type":"local","guest":100,"target":"pve2"}`)
 	env.mock.Reply("GET", `/snapshot$`, `[{"name":"pre-upgrade","snaptime":1767261600,"description":"x"},{"name":"current","parent":"pre-upgrade","running":1}]`)
 	env.mock.Reply("GET", `/content/`, `{"size":1073741824,"used":5,"format":"raw"}`)
 	env.mock.Reply("GET", `/disks/list$`, `[{"devpath":"/dev/sdb","model":"Example SSD","serial":"S123","size":1099511627776,"used":"LVM"},{"devpath":"/dev/sdc","size":1024}]`)
@@ -39,7 +42,8 @@ var confirmedCalls = []struct{ tool, args, question string }{
 	{"proxmox_init_disk_gpt", `{"node":"pve1","disk":"/dev/sdz"}`, `Write a new, empty partition table on node "pve1"? ALL DATA is erased on "/dev/sdz". This can't be undone.`},
 	{"proxmox_create_disk_storage", `{"node":"pve1","kind":"zfs","name":"tank","devices":["/dev/sdb","/dev/sdc"],"raidlevel":"mirror"}`, `Create the ZFS pool "tank" on node "pve1"? ALL DATA is erased on "/dev/sdb" ("Example SSD", serial "S123", 1 TiB, in use: "LVM"), "/dev/sdc" (1 KiB). This can't be undone.`},
 	{"proxmox_delete_disk_storage", `{"node":"pve1","kind":"lvmthin","name":"data","volume_group":"pve","cleanup_disks":true}`, `Destroy the LVM thin pool "data" in volume group "pve" on node "pve1"? ALL DATA on it is lost. The disks under it are wiped too. This can't be undone.`},
-	{"proxmox_create_ceph_osd", `{"node":"pve1","dev":"/dev/sdb","db_dev":"/dev/sdc"}`, `Create a Ceph OSD on node "pve1"? ALL DATA is erased on "/dev/sdb" ("Example SSD", serial "S123", 1 TiB, in use: "LVM"), "/dev/sdc" (1 KiB). This can't be undone.`},
+	{"proxmox_create_ceph_osd", `{"node":"pve1","dev":"/dev/sdb","db_dev":"/dev/sdc"}`, `Create a Ceph OSD on node "pve1"? ALL DATA is erased on "/dev/sdb" ("Example SSD", serial "S123", 1 TiB, in use: "LVM"). Its DB goes on "/dev/sdc" (1 KiB), which keeps any Ceph volumes or partitions already on it. This can't be undone.`},
+	{"proxmox_delete_replication_job", `{"id":"100-0"}`, `Delete replication job "100-0" and the replicated copy of guest 100's disks on node "pve2"? The guest itself isn't changed. The copy can't be recovered, only replicated again from the guest.`},
 	{"proxmox_delete_ceph_osd", `{"osdid":3,"node":"pve1","cleanup":true}`, `Destroy Ceph OSD 3 on node "pve1" and remove it from the cluster? Its disk is wiped too. This can't be undone.`},
 	{"proxmox_delete_ceph_pool", `{"name":"rbd","force":true}`, `Destroy the Ceph pool "rbd" and ALL DATA in it, even if guest disks still use it? This can't be undone.`},
 	{"proxmox_delete_ceph_fs", `{"name":"cephfs","node":"pve1","remove_pools":true}`, `Destroy the CephFS file system "cephfs"? Its pools and ALL DATA in them are deleted too. This can't be undone.`},
@@ -87,7 +91,7 @@ func TestToolsAskBeforeDestroyingData(t *testing.T) {
 var configDeletes = strings.Fields(`metric_server node_network_interface node_subscription node_certificate acme_account
 	acme_plugin storage backup_job user group role api_token realm tfa realm_sync_job firewall_rule firewall_alias
 	firewall_ipset ipset_entry firewall_group ha_resource ha_group ha_rule sdn_object sdn_vnet_ip ceph_service pool
-	replication_job notification_endpoint notification_matcher resource_mapping custom_cpu_model`)
+	notification_endpoint notification_matcher resource_mapping custom_cpu_model`)
 
 func TestDeleteToolsAskOrOnlyRemoveConfig(t *testing.T) {
 	env := startEnv(t)
@@ -121,6 +125,8 @@ func TestNoQuestionWhenNothingIsDestroyed(t *testing.T) {
 		{"proxmox_update_container_config", `{"vmid":200,"cores":2}`},
 		{"proxmox_restore_backup", `{"volid":"` + confirmBackup + `","vmid":555,"force":true,"node":"pve1"}`},
 		{"proxmox_prune_backups", `{"storage":"local","node":"pve1"}`},
+		{"proxmox_delete_replication_job", `{"id":"100-0","keep":true}`},
+		{"proxmox_delete_replication_job", `{"id":"100-0","force":true}`},
 	} {
 		if res := callOn(t, s, tc.tool, tc.args); res.IsError {
 			t.Errorf("%s: %s", tc.tool, resultText(res))
@@ -147,6 +153,8 @@ func TestNoQuestionForRefusedCalls(t *testing.T) {
 		{all, "proxmox_delete_snapshot", `{"vmid":101,"snapname":"nope"}`, `has no snapshot "nope"`},
 		{all, "proxmox_restore_backup", `{"volid":"` + confirmBackup + `","vmid":101}`, `pick a free VMID`},
 		{all, "proxmox_restore_backup", `{"volid":"` + confirmBackup + `","vmid":100,"force":true}`, `is running`},
+		{all, "proxmox_update_vm_config", `{"vmid":101,"delete":["unused0"],"extra":{"force":true}}`, `is not allowed here`},
+		{all, "proxmox_create_ceph_osd", `{"node":"pve1","dev":"/dev/sdb","extra":{"db_dev":"/dev/sdc"}}`, `db_dev`},
 		{all, "proxmox_create_disk_storage", `{"node":"pve1","kind":"zfs","name":"t","devices":["/dev/sdb","/dev/sdc"]}`, `raidlevel`},
 		{all, "proxmox_delete_disk_storage", `{"node":"pve1","kind":"lvmthin","name":"t"}`, `volume_group`},
 		{write, "proxmox_restore_backup", `{"volid":"` + confirmBackup + `","vmid":101,"force":true}`, `PROXMOX_ALLOW_DELETES`},
@@ -166,7 +174,7 @@ func TestDeleteAsksAgainWhenGuestChanges(t *testing.T) {
 	var asked []string
 	s := connectAnswering(t, env.client, toolOptions("all"), func(q string) *mcp.ElicitResult {
 		if asked = append(asked, q); len(asked) == 1 {
-			env.mock.Reply("GET", `^/nodes/pve2/qemu/101/config$`, `{"name":"db","scsi0":"local-lvm:vm-101-disk-0,size=100G","scsi1":"local-lvm:vm-101-disk-9,size=2T","digest":"bbb"}`)
+			env.mock.Reply("GET", `^/nodes/pve2/qemu/101/pending$`, `[{"key":"name","value":"db"},{"key":"scsi0","value":"local-lvm:vm-101-disk-0,size=100G"},{"key":"scsi1","value":"local-lvm:vm-101-disk-9,size=2T"},{"key":"digest","value":"bbb"}]`)
 		}
 		return accept(true)
 	})
@@ -178,6 +186,52 @@ func TestDeleteAsksAgainWhenGuestChanges(t *testing.T) {
 	}
 	if n := len(env.mock.RequestsTo(`^/nodes/pve2/qemu/101$`, "DELETE")); n != 1 {
 		t.Fatalf("%d deletes", n)
+	}
+}
+
+// Proxmox destroys the disks of both the running config and pending changes, so both are named.
+func TestQuestionNamesPendingDisks(t *testing.T) {
+	env := startEnv(t)
+	env.mock.Reply("GET", `^/nodes/pve2/qemu/101/pending$`, `[{"key":"scsi0","value":"a:0,size=32G","pending":"a:0,size=32G,ssd=1"},{"key":"scsi1","value":"a:1,size=2T","delete":1},{"key":"scsi2","value":"a:2,size=1G","pending":"a:3,size=3G"},{"key":"scsi3","pending":"a:4,size=4G"}]`)
+	var asked []string
+	s := connectAnswering(t, env.client, toolOptions("all"), func(q string) *mcp.ElicitResult {
+		asked = append(asked, q)
+		return &mcp.ElicitResult{Action: "decline"}
+	})
+	callOn(t, s, "proxmox_delete_vm", `{"vmid":101}`)
+	// Unlinking destroys the running config's disk and keeps a pending one. Repeats count once.
+	callOn(t, s, "proxmox_unlink_vm_disk", `{"vmid":101,"disks":["scsi2","scsi2"],"destroy":true}`)
+	if len(asked) != 2 {
+		t.Fatalf("asked %q", asked)
+	}
+	eqStr(t, asked[0], `Permanently delete VM 101 "db" on node "pve2" and its 5 disks: scsi0 "a:0" (32G), scsi1 "a:1" (2T), scsi2 "a:2" (1G), scsi2 "a:3" (3G), scsi3 "a:4" (4G)? This can't be undone.`)
+	eqStr(t, asked[1], `Permanently delete 1 disk of VM 101 "db" on node "pve2": scsi2 "a:2" (1G)? This can't be undone.`)
+}
+
+// Every device that is erased is named, however many there are.
+func TestQuestionNamesEveryDevice(t *testing.T) {
+	env := startEnv(t)
+	var asked string
+	s := connectAnswering(t, env.client, toolOptions("all"), func(q string) *mcp.ElicitResult {
+		asked = q
+		return &mcp.ElicitResult{Action: "decline"}
+	})
+	callOn(t, s, "proxmox_create_disk_storage", `{"node":"pve1","kind":"zfs","name":"t","raidlevel":"raidz","devices":["/dev/sda","/dev/sdb","/dev/sdc","/dev/sdd","/dev/sde","/dev/sdf","/dev/sdg","/dev/sdh","/dev/sdi","/dev/sdj","/dev/sdk","/dev/sdl"]}`)
+	match(t, asked, `"/dev/sdk", "/dev/sdl"\. This`)
+}
+
+// A restore that found no guest to overwrite must not tell Proxmox to overwrite one: it may
+// have appeared since, or the token may not see it.
+func TestRestoreForcesOnlyWhatItAskedAbout(t *testing.T) {
+	env := startEnv(t)
+	for vmid, want := range map[string]bool{"555": false, "101": true} {
+		env.mock.Reset()
+		if res := env.call(t, "proxmox_restore_backup", `{"volid":"`+confirmBackup+`","vmid":`+vmid+`,"force":true,"node":"pve1"}`); res == nil {
+			t.Fatal("no result")
+		}
+		if got := env.mock.LastWrite().Body.Has("force"); got != want {
+			t.Errorf("vmid %s: force sent %v, want %v", vmid, got, want)
+		}
 	}
 }
 
@@ -210,6 +264,8 @@ func TestQuestionWithoutDetails(t *testing.T) {
 	})
 	for _, tc := range []struct{ tool, args, question string }{
 		{"proxmox_delete_vm", `{"vmid":101}`, `^Permanently delete VM 101 "db" on node "pve2" and all its disks\?`},
+		{"proxmox_unlink_vm_disk", `{"vmid":101,"disks":["unused0"]}`, `^Permanently delete 1 disk of VM 101 "db" on node "pve2": "unused0"\?`},
+		{"proxmox_delete_replication_job", `{"id":"100-0"}`, `^Delete replication job "100-0" and the replicated copy of the guest's disks on the target node\?`},
 		{"proxmox_delete_volume", `{"node":"pve1","volume":"local-lvm:x"}`, `^Permanently delete the volume "local-lvm:x" from storage`},
 		{"proxmox_wipe_disk", `{"node":"pve1","disk":"/dev/sdb"}`, `ALL DATA is erased on "/dev/sdb"\.`},
 		{"proxmox_delete_snapshot", `{"vmid":101,"snapname":"s"}`, `^Permanently delete snapshot "s" of VM 101`},

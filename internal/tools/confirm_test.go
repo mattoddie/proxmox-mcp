@@ -334,16 +334,18 @@ func TestCanonicalArgsIgnoresConfirmAndDryRun(t *testing.T) {
 }
 
 func TestConfirmAuditsQuestion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "audit.log")
-	f := newConfirmFixture(t, &mcp.ElicitResult{Action: "decline"}, path)
-	f.call(t, map[string]any{"id": 7})
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"asked_user"`) || !strings.Contains(lines[1], `"outcome":"declined"`) {
-		t.Fatalf("audit log:\n%s", b)
+	for _, version := range []string{"", "2025-11-25"} {
+		path := filepath.Join(t.TempDir(), "audit.log")
+		f := newConfirmFixtureVersion(t, version, &mcp.ElicitResult{Action: "decline"}, path)
+		f.call(t, map[string]any{"id": 7})
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], `"outcome":"asked_user"`) || !strings.Contains(lines[1], `"outcome":"declined"`) {
+			t.Fatalf("version %q audit log:\n%s", version, b)
+		}
 	}
 }
 

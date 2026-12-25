@@ -63,12 +63,18 @@ func guestLabel(g proxmox.GuestRef) string {
 	return label + " on node " + quoted(g.Node)
 }
 
-// guestConfig reads a guest's config for a question, or nil. It holds only settings, and a
-// digest of them, so it's the same until someone changes the guest.
+// guestConfig reads a guest's config for a question, or nil: each key with its running value
+// and any pending change, because destroying a guest destroys the disks of both. It holds only
+// settings, and a digest of them, so it's the same until someone changes the guest. Keyed by
+// name, because Proxmox lists the entries in a different order each time.
 func (c *Context) guestConfig(ctx context.Context, g proxmox.GuestRef) *Obj {
-	config, err := c.Client.GetObj(ctx, c.Client.GuestPath(g)+"/config", nil)
-	if err != nil {
+	entries, err := c.Client.GetList(ctx, c.Client.GuestPath(g)+"/pending", nil)
+	if err != nil || len(entries) == 0 {
 		return nil
+	}
+	config := js.NewObj()
+	for _, e := range entries {
+		config.Set(js.Str(e.Get("key")), e)
 	}
 	return config
 }
@@ -78,41 +84,46 @@ var (
 	volumeSizeRe     = regexp.MustCompile(`(?:^|,)size=(\d+(?:\.\d+)?[KMGT]?)(?:,|$)`)
 )
 
-// guestVolume describes one disk of a guest config: scsi0 "local-lvm:vm-100-disk-0" (32G).
-// It's "" for what isn't the guest's own volume: ISOs, passed-through devices, bind mounts.
-func guestVolume(config *Obj, key string) string {
-	value := js.Str(config.Get(key))
-	volume, options, _ := strings.Cut(value, ",")
+// guestVolume reads one disk setting of a guest: the volume, and a description such as
+// scsi0 "local-lvm:vm-100-disk-0" (32G). Both are "" for what isn't the guest's own volume:
+// ISOs, passed-through devices, bind mounts.
+func guestVolume(key string, setting any) (volume, text string) {
+	volume, options, _ := strings.Cut(js.Str(setting), ",")
 	volume = strings.TrimPrefix(strings.TrimPrefix(volume, "file="), "volume=")
 	if !guestVolumeKeyRe.MatchString(key) || !strings.Contains(volume, ":") || strings.HasPrefix(volume, "/") ||
 		(strings.Contains(options, "media=cdrom") && !strings.Contains(volume, "cloudinit")) {
-		return ""
+		return "", ""
 	}
-	text := key + " " + quoted(volume)
+	text = key + " " + quoted(volume)
 	if size := volumeSizeRe.FindStringSubmatch(options); size != nil {
 		text += " (" + size[1] + ")"
 	}
-	return text
+	return volume, text
 }
 
 // andItsDisks is ` and its 2 disks: scsi0 "…" (32G), …`, or " and all its disks" when the
-// config couldn't be read.
+// config couldn't be read. It names every disk, however many there are.
 func andItsDisks(config *Obj) string {
 	if config == nil {
 		return " and all its disks"
 	}
 	keys := config.Keys()
 	sort.Strings(keys)
+	seen := map[string]bool{}
 	var disks []string
 	for _, k := range keys {
-		if v := guestVolume(config, k); v != "" {
-			disks = append(disks, v)
+		for _, setting := range []any{config.ObjAt(k).Get("value"), config.ObjAt(k).Get("pending")} {
+			// A pending change of a disk's options names the same volume again.
+			if volume, text := guestVolume(k, setting); text != "" && !seen[volume] {
+				seen[volume] = true
+				disks = append(disks, text)
+			}
 		}
 	}
 	if len(disks) == 0 {
 		return ", which has no disks"
 	}
-	return " and its " + plural(len(disks), "disk") + ": " + listed(disks)
+	return " and its " + plural(len(disks), "disk") + ": " + strings.Join(disks, ", ")
 }
 
 // deleteGuestQuestion asks to destroy a guest and its disks.
@@ -134,16 +145,24 @@ func (c *Context) deleteGuestQuestion(ctx context.Context, g proxmox.GuestRef, a
 // guestDisksQuestion asks to destroy some of a guest's disks, by config key.
 func (c *Context) guestDisksQuestion(ctx context.Context, g proxmox.GuestRef, keys []string) question {
 	config := c.guestConfig(ctx, g)
-	disks := make([]string, len(keys))
-	for i, k := range keys {
-		disks[i] = quoted(k)
-		if config != nil {
-			if v := guestVolume(config, k); v != "" {
-				disks[i] = v
+	seen := map[string]bool{}
+	var disks []string
+	for _, k := range keys {
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		text := quoted(k)
+		if config != nil && config.Has(k) {
+			// Proxmox destroys the running config's volume, and keeps a pending one as unusedN.
+			entry := config.ObjAt(k)
+			if _, disk := guestVolume(k, or(entry.Get("value"), entry.Get("pending"))); disk != "" {
+				text = disk
 			}
 		}
+		disks = append(disks, text)
 	}
-	return question{"Permanently delete " + plural(len(keys), "disk") + " of " + guestLabel(g) + ": " + listed(disks) + "?" + cannotUndo, config}
+	return question{"Permanently delete " + plural(len(disks), "disk") + " of " + guestLabel(g) + ": " + strings.Join(disks, ", ") + "?" + cannotUndo, config}
 }
 
 // unusedVolumesQuestion asks when a config update's `delete` list has unusedN entries, whose
@@ -208,7 +227,7 @@ func (c *Context) deleteVolumeQuestion(ctx context.Context, kind, node, storage 
 }
 
 // describeDevices names block devices of a node with what identifies them (model, serial,
-// size, current use), and returns those details as the question's record.
+// size, current use), every one of them, and returns those details as the question's record.
 func (c *Context) describeDevices(ctx context.Context, node string, devices []string) (string, any) {
 	disks, _ := c.Client.GetList(ctx, "/nodes/"+enc(node)+"/disks/list", js.O("include-partitions", true, "skipsmart", true))
 	texts := make([]string, len(devices))
@@ -239,7 +258,7 @@ func (c *Context) describeDevices(ctx context.Context, node string, devices []st
 			break
 		}
 	}
-	return listed(texts), records
+	return strings.Join(texts, ", "), records
 }
 
 // eraseDevicesQuestion asks to do something that erases block devices.

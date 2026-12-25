@@ -429,6 +429,11 @@ func (c *Context) planRestore(ctx context.Context, a *Obj) (restorePlan, error) 
 		return r, proxmox.Errorf("VMID %s is in use by %s \"%s\" on %s; pick a free VMID (proxmox_get_next_vmid) or pass force=true to overwrite it",
 			js.NumStr(vmid), kind(existing.Get("type")), js.Str(or(existing.Get("name"), "")), js.Str(existing.Get("node")))
 	}
+	if existing == nil {
+		// Nothing was found to overwrite, so Proxmox must refuse if there is a guest after all:
+		// one created since, or one the token can't see.
+		params.Delete("force")
+	}
 	if force && existing != nil {
 		if !c.AllowDeletes {
 			return r, proxmox.Errorf("Overwriting an existing guest destroys it and needs delete permission (PROXMOX_ALLOW_DELETES); restore to a new VMID instead")
