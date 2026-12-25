@@ -129,6 +129,10 @@ func TestRawTool(t *testing.T) {
 			{"PUT", "/nodes/pve1/qemu/100/config", js.O("delete", []any{"net1", "unused0"})},
 			{"PUT", "/nodes/pve1/lxc/200/config", js.O("delete", "mp0;unused1")},
 			{"PUT", "/nodes/pve1/qemu/100/unlink", js.O("idlist", "scsi1", "force", 1)},
+			// Proxmox always destroys the volume of an unlinked unusedN entry, even without force.
+			{"PUT", "/nodes/pve1/qemu/100/unlink", js.O("idlist", "unused0")},
+			{"PUT", "/nodes/pve1/qemu/100/unlink/", js.O("idlist", "scsi1;UNUSED3", "force", 0)},
+			{"PUT", "/nodes/pve1/qemu/100/unlink", js.O("idlist", []any{"scsi1", "unused0"})},
 			{"POST", "/nodes/pve1/qemu/100/move_disk", js.O("disk", "scsi0", "storage", "b", "delete", 1)},
 			{"POST", "/nodes/pve1/lxc/200/move_volume", js.O("volume", "rootfs", "storage", "b", "delete", "on")},
 			{"POST", "/nodes/pve1/qemu/100/remote_migrate", js.O("target-endpoint", "host=192.0.2.9,apitoken=x", "target-bridge", "vmbr0", "target-storage", "local")},

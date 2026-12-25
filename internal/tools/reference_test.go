@@ -168,10 +168,11 @@ var v1Descriptions = map[string][][2]string{
 	"proxmox_list_privileges":   {{"grouped by area.", "sorted, each with its area (VM, Datastore, Sys...)."}},
 }
 
-// securityNotes are the 0.6 description changes for delete-gated arguments: {old, new} replaces
-// old, or {"", text} appends text.
+// securityNotes are the 0.6 and later description changes for delete-gated arguments and data
+// loss: {old, new} replaces old, or {"", text} appends text.
 var securityNotes = map[string][2]string{
 	"proxmox_move_vm_disk":          {"unless delete_source=true.", "unless delete_source=true, which needs delete access (PROXMOX_ALLOW_DELETES)."},
+	"proxmox_unlink_vm_disk":        {"Also deletes unusedN entries' volumes when given with destroy=true.", "An unusedN entry's volume is always permanently deleted, even without destroy."},
 	"proxmox_move_container_volume": {"after a successful copy.", "after a successful copy and needs delete access (PROXMOX_ALLOW_DELETES)."},
 	"proxmox_save_backup_job":       {"", " retention and remove_old=true prune backups and need delete access (PROXMOX_ALLOW_DELETES); without it new jobs are created with remove_old=false."},
 	"proxmox_run_backup_job":        {"Note that with remove_old (the default) old backups are pruned per the job's retention.", "With delete access (PROXMOX_ALLOW_DELETES), old backups are pruned per the job's retention when the job has remove_old (the default); without it the run doesn't prune."},

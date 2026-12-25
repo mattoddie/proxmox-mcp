@@ -463,9 +463,16 @@ func TestVmsDisks(t *testing.T) {
 
 	t.Run("detaches or destroys disks", func(t *testing.T) {
 		env.mock.Reset()
-		res := env.call(t, "proxmox_unlink_vm_disk", `{"vmid":100,"disks":["scsi1","unused0"]}`)
-		eq(t, env.mock.LastWrite().Body, `{"idlist":"scsi1,unused0"}`)
-		match(t, at(res, "result"), `detached`)
+		res := env.call(t, "proxmox_unlink_vm_disk", `{"vmid":100,"disks":["scsi1"]}`)
+		eq(t, env.mock.LastWrite().Body, `{"idlist":"scsi1"}`)
+		eqAt(t, res, "result", "detached (now unused disks)")
+		// Proxmox always destroys the volume of an unusedN entry, with or without destroy.
+		res = env.call(t, "proxmox_unlink_vm_disk", `{"vmid":100,"disks":["unused0"]}`)
+		eq(t, env.mock.LastWrite().Body, `{"idlist":"unused0"}`)
+		eqAt(t, res, "result", "destroyed")
+		res = env.call(t, "proxmox_unlink_vm_disk", `{"vmid":100,"disks":["scsi1","unused0","unused1"]}`)
+		eq(t, env.mock.LastWrite().Body, `{"idlist":"scsi1,unused0,unused1"}`)
+		eqAt(t, res, "result", "detached scsi1 (now unused disks); destroyed unused0, unused1")
 		destroyed := env.call(t, "proxmox_unlink_vm_disk", `{"vmid":100,"disks":["unused0"],"destroy":true}`)
 		w := env.mock.LastWrite()
 		eqStr(t, w.Method, "PUT")

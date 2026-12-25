@@ -81,7 +81,7 @@ func registerRaw(c *Context) {
 	}
 	// Appended, so the sentences above stay as they were.
 	if c.AllowWrites && !c.AllowDeletes {
-		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, realm sync that removes vanished users or ACLs, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
+		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting or unlinking unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, realm sync that removes vanished users or ACLs, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
 	}
 	if !c.AllowWrites {
 		desc += " Remote storage scans (nfs, cifs, pbs, iscsi), query-url-metadata and ACME directory lookups make the node connect out, so they need write access."
@@ -221,6 +221,9 @@ var rawRules = []rawRule{
 		reason: "removes disks with force, which destroys the volumes instead of keeping them as unusedN"},
 	{path: regexp.MustCompile(`(?i)^/nodes/[^/]+/qemu/[^/]+/unlink/?$`), when: rawParamTrue("force"), gate: Delete,
 		reason: "unlinks disks with force, which destroys the volumes"},
+	// Unlinking an unusedN entry always destroys its volume, even without force.
+	{path: regexp.MustCompile(`(?i)^/nodes/[^/]+/qemu/[^/]+/unlink/?$`), when: func(p *Obj) bool { return deletesUnusedVolume(p.Get("idlist")) }, gate: Delete,
+		reason: "unlinks an unusedN entry, which destroys its volume"},
 	{path: regexp.MustCompile(`(?i)^/nodes/[^/]+/(qemu/[^/]+/move_disk|lxc/[^/]+/move_volume)/?$`), when: rawParamTrue("delete"), gate: Delete,
 		reason: "deletes the source volume after moving it"},
 	// Remote migration copies the guest's disks and config to another cluster of the caller's
