@@ -57,6 +57,8 @@ internal/
     ├── schema.go       # argument schemas: JSON Schema output and validation
     ├── helpers.go      # shared arguments (vmid, node, wait, extra, delete, digest…), withExtra(), runTask()
     ├── guard.go        # dry_run and the audit log for tools that change things
+    ├── confirm.go      # asking the user before data is destroyed: signed request state
+    ├── confirm_questions.go # the questions, with live details from Proxmox
     ├── list.go         # the listing helper: search, limit, fields and {total, returned, items}
     ├── prompts.go      # the built-in MCP prompts
     ├── <toolset>.go    # one file per toolset: cluster, nodes, vms, containers, agent, …
@@ -124,6 +126,7 @@ The `Def` fields that control registration:
 | `List` | Makes it a list tool: see below. |
 | `Reads` | For a tool that changes things only for some arguments (the raw API tool, remote storage scans), says which calls are reads, so they aren't audited. |
 | `Secrets` | Argument names whose values are always redacted in the audit log and dry-run previews. |
+| `Confirm` | For a tool that destroys data: returns the question to ask the user, or an empty one when these arguments destroy nothing. See [Tools that ask first](#tools-that-ask-first). |
 | `NativeDryRun` | The tool has its own `dry_run` that Proxmox runs (realm sync), so the server doesn't add one. |
 
 `Delete` and `Exec` imply `Write`, so a tool with `Delete: true` is never registered without writes.
@@ -131,6 +134,10 @@ The `Def` fields that control registration:
 Every tool that changes something gets a `dry_run` argument automatically, and its calls go to the audit log. In a dry run `Client.Request()` sends reads but stops the first request that would change something, and the tool returns a preview of it instead. A `POST` that only reads (such as the guest agent's ping) must use `proxmox.AsRead(ctx)` so a dry run still sends it. The opposite, `proxmox.AsChange(ctx)`, is for a `GET` that makes the node connect to a server of the caller's choosing (a remote storage scan): a dry run stops it and the audit log records it.
 
 Arguments that hold a secret under a name the redaction can't recognise, such as a certificate's `key` or an ACME plugin's `data`, go in `Def.Secrets`, which redacts them in the audit log and dry-run previews.
+
+### Tools that ask first
+
+A tool that destroys data sets `Def.Confirm`, which runs before the handler and returns a `question`: the text shown to the user and the record it describes. The answer only counts while both are unchanged, so the record must leave out values that change by themselves, such as uptime or usage; a guest's config works well. `Confirm` should refuse whatever the handler would refuse, so the user isn't asked for nothing. Put names and volume IDs in the text with `quoted()`, because the model can set them. The `confirm` argument, the signed request state and the audit log fields are added for you (`confirm.go`). Every `Delete` tool must either ask or be listed in `configDeletes` in `confirm_tools_test.go`, as one that only removes configuration.
 
 List tools set `List: &listing{}`. The handler returns its items as an array, or as an object holding the array under `listing.Items` (such as `{node, pools: [...]}`), and the listing adds `search`, `fields` and, with `Limit` set, `limit`, then shapes the result as `{total, returned, items}`. Tools that already filter with `filterAndLimit()` keep their own `search` and `limit` and only gain `fields`.
 
@@ -149,7 +156,7 @@ The shared arguments in `tools/helpers.go` keep tools consistent:
 Checklist for a new tool:
 
 1. Put it in the right `internal/tools/<toolset>.go`. If it needs a new toolset, add it to `config.Toolsets`, describe it in `toolsetInfo` in `cmd/gen-tool-docs`, and register it in `NewServer()`.
-2. Mark its access level correctly with `Write`, `Delete` or `Exec`, and set `Destructive` deliberately.
+2. Mark its access level correctly with `Write`, `Delete` or `Exec`, and set `Destructive` deliberately. If it destroys data, give it a `Confirm` question.
 3. Address guests by VMID and resolve the node; never make the model look up a node it doesn't need to know.
 4. For anything that starts a task, offer `wait` and use `runTask()`.
 5. For updates, change only the fields passed, and offer `delete`, `digest` and `extra` where they apply. For named objects, follow the `save_*` convention with `create: true`.

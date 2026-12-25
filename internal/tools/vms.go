@@ -677,6 +677,14 @@ func vmsCompareNumeric(x, y string) int {
 	return js.LocaleCompare(x, y)
 }
 
+// deleteVMRefusal refuses to delete a VM that isn't stopped, unless the call stops it first.
+func deleteVMRefusal(g proxmox.GuestRef, a *Obj) error {
+	if g.Status != "stopped" && !g.Template && !a.Truthy("stop") {
+		return fmt.Errorf("VM %s (%s) is %s; stop it first or pass stop=true", js.NumStr(g.VMID), js.Str(or(g.Name, "unnamed")), js.Str(g.Status))
+	}
+	return nil
+}
+
 // ---------------------------------------------------------------- tools
 
 func registerVms(c *Context) {
@@ -1416,6 +1424,9 @@ func registerVms(c *Context) {
 		Write:       true,
 		Destructive: True,
 		Input:       updateInput,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			return c.unusedVolumesQuestion(ctx, a, vm)
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			if extra := a.ObjAt("extra"); extra != nil && extra.Has("force") {
 				return nil, errors.New("`force` (physically deleting disks) is not allowed here; use proxmox_unlink_vm_disk")
@@ -1559,6 +1570,23 @@ func registerVms(c *Context) {
 			P("disks", Arr(Str().Pattern(`^(ide|sata|scsi|virtio|unused|efidisk|tpmstate)\d+$`, "a disk key like scsi1 or unused0")).Min(1).D("Disk keys to remove, e.g. [\"scsi1\", \"unused0\"]")),
 			P("destroy", Bool().Opt().D("Permanently delete the disk images (default false: detach to unusedN)")),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			// Proxmox always deletes the volume of an unusedN entry, with or without destroy.
+			var doomed []string
+			for _, disk := range a.Strs("disks") {
+				if a.Truthy("destroy") || unusedKeyRe.MatchString(disk) {
+					doomed = append(doomed, disk)
+				}
+			}
+			if len(doomed) == 0 {
+				return question{}, nil
+			}
+			g, err := vm(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.guestDisksQuestion(ctx, g, doomed), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := vm(ctx, a)
 			if err != nil {
@@ -1663,16 +1691,26 @@ func registerVms(c *Context) {
 			P("skiplock", vmsSkiplockArg),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			g, err := vm(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			if err := deleteVMRefusal(g, a); err != nil {
+				return question{}, err
+			}
+			return c.deleteGuestQuestion(ctx, g, a), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := vm(ctx, a)
 			if err != nil {
 				return nil, err
 			}
 			base := client.GuestPath(g)
+			if err := deleteVMRefusal(g, a); err != nil {
+				return nil, err
+			}
 			if g.Status != "stopped" && !g.Template {
-				if !a.Truthy("stop") {
-					return nil, fmt.Errorf("VM %s (%s) is %s; stop it first or pass stop=true", js.NumStr(g.VMID), js.Str(or(g.Name, "unnamed")), js.Str(g.Status))
-				}
 				upid, err := client.Post(ctx, base+"/status/stop", defined(js.O("skiplock", a.Get("skiplock"))))
 				if err != nil {
 					return nil, err

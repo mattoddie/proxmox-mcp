@@ -6,6 +6,19 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+### Added
+
+- Tools that destroy data now ask you to confirm through your MCP client (elicitation) before going ahead, naming what is lost: the guest and its disks, the snapshot and when it was taken, the backups, or the disk's model and serial number. This covers deleting guests, snapshots, volumes and backups, pruning backups, deleting a replication job with its copy on the target node, rolling back, restoring over an existing guest, destroying VM disks and `unusedN` volumes, wiping or formatting disks, and destroying local storage, Ceph OSDs, pools and file systems. Declining changes nothing. The answer counts once, only for that exact call and only while the guest is as it was shown, and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor do the opt-in raw API tool, deletes that only remove configuration, or backups that prune older ones.
+- The audit log records `asked_user` for a call that asked you to confirm and `declined` when you said no, and `confirmed_by` (`user`, or `argument` for `confirm: true`) when a confirmed change went ahead.
+
+### Changed
+
+- **Breaking:** where the client can't ask you (no elicitation support, or an older client over HTTP), these tools now need `confirm: true` when the call would destroy data: `proxmox_delete_vm`, `proxmox_delete_container`, `proxmox_unlink_vm_disk`, `proxmox_update_vm_config` and `proxmox_update_container_config` (deleting `unusedN` entries), `proxmox_delete_snapshot`, `proxmox_rollback_snapshot`, `proxmox_restore_backup` (over an existing guest), `proxmox_delete_backup`, `proxmox_prune_backups`, `proxmox_delete_volume`, `proxmox_delete_replication_job` (without `keep` or `force`), `proxmox_create_disk_storage`, `proxmox_delete_disk_storage`, `proxmox_init_disk_gpt`, `proxmox_wipe_disk`, `proxmox_create_ceph_osd`, `proxmox_delete_ceph_osd`, `proxmox_delete_ceph_pool` and `proxmox_delete_ceph_fs`.
+
+### Fixed
+
+- `proxmox_restore_backup` with `force` now only tells Proxmox to overwrite when it found a guest to overwrite. Before, it also did so for a guest the API token couldn't see, skipping the checks that deletes are on and the guest is stopped.
+
 ## [0.7.4] - 2026-12-25
 
 A security patch release: the opt-in raw API tool can no longer delete an `unusedN` disk while deletes are off. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.

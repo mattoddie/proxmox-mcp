@@ -877,6 +877,15 @@ func registerCeph(c *Context) {
 			P("wait", waitArg),
 			P("extra", extraArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			var devices []string
+			for _, k := range []string{"dev", "db_dev", "wal_dev"} {
+				if a.Truthy(k) {
+					devices = append(devices, a.Str(k))
+				}
+			}
+			return c.eraseDevicesQuestion(ctx, "Create a Ceph OSD", a.Str("node"), devices), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			params, err := definedExtra(js.O(
 				"dev", a.Get("dev"),
@@ -909,6 +918,17 @@ func registerCeph(c *Context) {
 			P("node", Str().Opt().D("Node hosting the OSD (looked up when omitted)")),
 			P("cleanup", Bool().Opt().D("Also zap the logical volumes and wipe the disk")),
 			P("wait", waitArg),
+		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := cephOsdHost(ctx, c, a.Num("osdid"), a.Str("node"))
+			if err != nil {
+				return question{}, err
+			}
+			text := "Destroy Ceph OSD " + js.Str(a.Get("osdid")) + " on node " + quoted(node) + " and remove it from the cluster?"
+			if a.Truthy("cleanup") {
+				text += " Its disk is wiped too."
+			}
+			return question{text + cannotUndo, nil}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := cephOsdHost(ctx, c, a.Num("osdid"), a.Str("node"))
@@ -1034,6 +1054,13 @@ func registerCeph(c *Context) {
 			P("node", cephNodeArg),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			text := "Destroy the Ceph pool " + quoted(a.Get("name")) + " and ALL DATA in it"
+			if a.Truthy("force") {
+				text += ", even if guest disks still use it"
+			}
+			return question{text + "?" + cannotUndo, nil}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := cephNode(ctx, c, a.Str("node"))
 			if err != nil {
@@ -1136,6 +1163,13 @@ func registerCeph(c *Context) {
 			P("remove_pools", Bool().Opt().D("Also remove the data and metadata pools")),
 			P("remove_storages", Bool().Opt().D("Also remove the Proxmox storage entries for it")),
 			P("wait", waitArg),
+		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			text := "Destroy the CephFS file system " + quoted(a.Get("name")) + "?"
+			if a.Truthy("remove_pools") {
+				text += " Its pools and ALL DATA in them are deleted too."
+			}
+			return question{text + cannotUndo, nil}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			upid, err := client.Delete(ctx, cephBase(a.Str("node"))+"/fs/"+enc(a.Get("name")), defined(js.O("remove-pools", a.Get("remove_pools"), "remove-storages", a.Get("remove_storages"))))

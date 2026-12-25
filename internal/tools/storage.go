@@ -289,6 +289,40 @@ func storageJoin(v any) any {
 	return strings.Join(parts, ",")
 }
 
+// storageKindNames name the kinds of local disk storage in questions to the user.
+var storageKindNames = map[string]string{"zfs": "ZFS pool", "lvm": "LVM volume group", "lvmthin": "LVM thin pool", "directory": "directory storage"}
+
+func deleteDiskStorageRefusal(a *Obj) error {
+	if a.Get("kind") == "lvmthin" && !a.Truthy("volume_group") {
+		return errors.New("Pass `volume_group` to delete an LVM thin pool")
+	}
+	return nil
+}
+
+// createDiskStorageParams checks the arguments of proxmox_create_disk_storage and builds the request.
+func createDiskStorageParams(a *Obj) (*Obj, error) {
+	kind, devices := a.Str("kind"), a.Arr("devices")
+	if kind == "zfs" {
+		raidlevel := or(a.Get("raidlevel"), ifThen(len(devices) == 1, "single"))
+		if !js.Truthy(raidlevel) {
+			return nil, errors.New("Pass `raidlevel` when creating a ZFS pool on several devices")
+		}
+		return defined(js.O(
+			"name", a.Get("name"),
+			"devices", storageJoin(devices),
+			"raidlevel", raidlevel,
+			"ashift", a.Get("ashift"),
+			"compression", a.Get("compression"),
+			"draid-config", a.Get("draid_config"),
+			"add_storage", a.Get("add_storage"),
+		)), nil
+	}
+	if len(devices) != 1 {
+		return nil, fmt.Errorf("%s takes exactly one device", kind)
+	}
+	return defined(js.O("name", a.Get("name"), "device", devices[0], "add_storage", a.Get("add_storage"), "filesystem", ifThen(kind == "directory", a.Get("filesystem")))), nil
+}
+
 func registerStorage(c *Context) {
 	client := c.Client
 
@@ -686,6 +720,17 @@ func registerStorage(c *Context) {
 		Description: "Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks still referenced by a guest config can't be deleted; detach them first. Protected backups must be unprotected with proxmox_update_volume.",
 		Input:       []Prop{P("node", nodeArg), P("volume", storageVolumeArg), P("storage", storageVolStArg), P("wait", waitArg)},
 		Delete:      true,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := c.node(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			storage, err := storageVolumeStorage(a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.deleteVolumeQuestion(ctx, "volume", node, storage, a.Get("volume")), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := c.node(ctx, a)
 			if err != nil {
@@ -1180,33 +1225,25 @@ func registerStorage(c *Context) {
 		},
 		Write:       true,
 		Destructive: True,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := c.node(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			if _, err := createDiskStorageParams(a); err != nil {
+				return question{}, err
+			}
+			return c.eraseDevicesQuestion(ctx, "Create the "+storageKindNames[a.Str("kind")]+" "+quoted(a.Get("name")), node, a.Strs("devices")), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := c.node(ctx, a)
 			if err != nil {
 				return nil, err
 			}
 			kind := a.Str("kind")
-			devices := a.Arr("devices")
-			var params *Obj
-			if kind == "zfs" {
-				raidlevel := or(a.Get("raidlevel"), ifThen(len(devices) == 1, "single"))
-				if !js.Truthy(raidlevel) {
-					return nil, errors.New("Pass `raidlevel` when creating a ZFS pool on several devices")
-				}
-				params = defined(js.O(
-					"name", a.Get("name"),
-					"devices", storageJoin(devices),
-					"raidlevel", raidlevel,
-					"ashift", a.Get("ashift"),
-					"compression", a.Get("compression"),
-					"draid-config", a.Get("draid_config"),
-					"add_storage", a.Get("add_storage"),
-				))
-			} else {
-				if len(devices) != 1 {
-					return nil, fmt.Errorf("%s takes exactly one device", kind)
-				}
-				params = defined(js.O("name", a.Get("name"), "device", devices[0], "add_storage", a.Get("add_storage"), "filesystem", ifThen(kind == "directory", a.Get("filesystem"))))
+			params, err := createDiskStorageParams(a)
+			if err != nil {
+				return nil, err
 			}
 			res, err := client.Post(ctx, "/nodes/"+enc(node)+"/disks/"+kind, params)
 			if err != nil {
@@ -1231,10 +1268,28 @@ func registerStorage(c *Context) {
 		},
 		Delete:      true,
 		Destructive: True,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			if err := deleteDiskStorageRefusal(a); err != nil {
+				return question{}, err
+			}
+			node, err := c.node(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			name := quoted(a.Get("name"))
+			if a.Get("kind") == "lvmthin" {
+				name += " in volume group " + quoted(a.Get("volume_group"))
+			}
+			text := "Destroy the " + storageKindNames[a.Str("kind")] + " " + name + " on node " + quoted(node) + "? ALL DATA on it is lost."
+			if a.Truthy("cleanup_disks") {
+				text += " The disks under it are wiped too."
+			}
+			return question{text + cannotUndo, nil}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			kind := a.Str("kind")
-			if kind == "lvmthin" && !a.Truthy("volume_group") {
-				return nil, errors.New("Pass `volume_group` to delete an LVM thin pool")
+			if err := deleteDiskStorageRefusal(a); err != nil {
+				return nil, err
 			}
 			node, err := c.node(ctx, a)
 			if err != nil {
@@ -1260,6 +1315,13 @@ func registerStorage(c *Context) {
 		// Destroys the disk's partition table (and so its data), like proxmox_wipe_disk.
 		Delete:      true,
 		Destructive: True,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := c.node(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.eraseDevicesQuestion(ctx, "Write a new, empty partition table", node, []string{a.Str("disk")}), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := c.node(ctx, a)
 			if err != nil {
@@ -1280,6 +1342,13 @@ func registerStorage(c *Context) {
 		Input:       []Prop{P("node", nodeArg), P("disk", storageBlockArg), P("wait", waitArg)},
 		Delete:      true,
 		Destructive: True,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := c.node(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.eraseDevicesQuestion(ctx, "Wipe a disk", node, []string{a.Str("disk")}), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := c.node(ctx, a)
 			if err != nil {

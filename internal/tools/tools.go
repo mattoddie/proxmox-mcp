@@ -50,6 +50,8 @@ type Context struct {
 	audit      *auditLog
 	// known collects every tool name defined, registered or not (for CheckDenyTools).
 	known map[string]bool
+	// confirm signs the request state of confirmation questions (see confirm.go).
+	confirm *confirmState
 }
 
 // Info describes a registered tool.
@@ -63,6 +65,8 @@ type Info struct {
 	List *listing
 	// Reads is set for tools that change things only for some arguments (Def.Reads).
 	Reads bool
+	// Confirms is set for tools that ask the user before destroying data (Def.Confirm).
+	Confirms bool
 }
 
 // Handler runs a tool with its validated arguments and returns a value to render as JSON.
@@ -98,6 +102,11 @@ type Def struct {
 	// a name RedactSecrets can't recognise, such as a certificate's `key` or an ACME plugin's
 	// `data`. Their values are redacted in the audit log and dry-run previews.
 	Secrets []string
+	// Confirm makes the tool ask the user, through the MCP client, before it destroys data. It
+	// returns the question for these arguments, or an empty one when they destroy nothing. It
+	// should refuse calls the handler would refuse, so the user isn't asked about a change that
+	// can't happen. Dry runs never ask. See confirm.go.
+	Confirm func(ctx context.Context, a *Obj) (question, error)
 	// List makes this a list tool: see listing.
 	List    *listing
 	Handler Handler
@@ -161,12 +170,17 @@ func (c *Context) Define(name string, d Def) {
 	if guard && !d.NativeDryRun && !readOnly {
 		props = append(append([]Prop{}, props...), dryRunProp)
 	}
+	if d.Confirm != nil {
+		props = append(append([]Prop{}, props...), confirmProp)
+		d.Description += confirmDescription
+	}
 	if d.List != nil {
 		props, handler = d.List.wrap(props, handler)
 	}
 	schema, _ := json.Marshal(InputSchema(props))
 	tool := &mcp.Tool{Name: name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: json.RawMessage(schema)}
-	run := func(ctx context.Context, args json.RawMessage, state *guarded, call *proxmox.Call) *mcp.CallToolResult {
+	run := func(ctx context.Context, req *mcp.CallToolRequest, state *guarded, call *proxmox.Call) *mcp.CallToolResult {
+		args := req.Params.Arguments
 		var raw *js.Obj
 		if len(args) > 0 && string(args) != "null" {
 			v, err := js.Parse(args)
@@ -190,6 +204,11 @@ func (c *Context) Define(name string, d Def) {
 			if state.dryRun && !d.NativeDryRun {
 				out, err = c.dryRun(ctx, call, a, handler)
 			} else {
+				if d.Confirm != nil {
+					if res := c.confirmStep(ctx, name, d, req, a, state); res != nil {
+						return res
+					}
+				}
 				out, err = handler(ctx, a)
 			}
 		}
@@ -200,19 +219,19 @@ func (c *Context) Define(name string, d Def) {
 	}
 	c.Server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if !guard {
-			return run(ctx, req.Params.Arguments, nil, nil), nil
+			return run(ctx, req, nil, nil), nil
 		}
 		call := &proxmox.Call{}
 		call.SetSecretKeys(d.Secrets...)
 		state := &guarded{secrets: d.Secrets}
-		res := run(proxmox.WithCall(ctx, call), req.Params.Arguments, state, call)
+		res := run(proxmox.WithCall(ctx, call), req, state, call)
 		if c.audit != nil && !state.read {
 			c.audit.record(name, req.Params.Arguments, state, call, res)
 		}
 		return res, nil
 	})
 	if c.Registered != nil {
-		c.Registered[name] = Info{Toolset: d.Toolset, Gate: d.gate(), Props: props, Order: len(c.Registered), List: d.List, Reads: d.Reads != nil}
+		c.Registered[name] = Info{Toolset: d.Toolset, Gate: d.gate(), Props: props, Order: len(c.Registered), List: d.List, Reads: d.Reads != nil, Confirms: d.Confirm != nil}
 	}
 }
 
@@ -259,6 +278,7 @@ func Instructions(opts config.Tools) string {
 	if opts.AllowWrites {
 		b.WriteString("Write tools are enabled: confirm with the user before stopping, rebooting, migrating, restoring or reconfiguring guests and nodes, and before any delete. ")
 		b.WriteString(dryRunHelp)
+		b.WriteString(confirmHelp)
 	} else {
 		b.WriteString("The server is read-only; write tools are disabled (PROXMOX_ALLOW_WRITES=false). ")
 	}
@@ -274,7 +294,7 @@ func NewServer(client *proxmox.Client, opts config.Tools, registered map[string]
 	server := mcp.NewServer(&mcp.Implementation{Name: ServerName, Version: Version}, &mcp.ServerOptions{
 		Instructions: Instructions(opts),
 	})
-	c := &Context{Server: server, Client: client, Tools: opts, Registered: registered, audit: newAuditLog(opts.AuditLog)}
+	c := &Context{Server: server, Client: client, Tools: opts, Registered: registered, audit: newAuditLog(opts.AuditLog), confirm: newConfirmState()}
 	registerAll(c)
 	registerPrompts(server)
 	return server

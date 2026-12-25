@@ -341,6 +341,14 @@ func containersJoinTags(tags any) any {
 	return strings.Join(parts, ";")
 }
 
+// deleteContainerRefusal refuses to delete a running container unless the call forces it.
+func deleteContainerRefusal(g proxmox.GuestRef, a *Obj) error {
+	if g.Status == "running" && !a.Truthy("force") {
+		return fmt.Errorf("Container %s is running; stop it first or pass force=true", js.NumStr(g.VMID))
+	}
+	return nil
+}
+
 func registerContainers(c *Context) {
 	client := c.Client
 	ct := func(ctx context.Context, a *Obj) (proxmox.GuestRef, error) { return c.guest(ctx, a, "lxc") }
@@ -856,6 +864,9 @@ func registerContainers(c *Context) {
 			P("digest", digestArg),
 			P("extra", extraArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			return c.unusedVolumesQuestion(ctx, a, ct)
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := ct(ctx, a)
 			if err != nil {
@@ -1083,13 +1094,23 @@ func registerContainers(c *Context) {
 			P("force", Bool().Opt().D("Destroy even if running")),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			g, err := ct(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			if err := deleteContainerRefusal(g, a); err != nil {
+				return question{}, err
+			}
+			return c.deleteGuestQuestion(ctx, g, a), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := ct(ctx, a)
 			if err != nil {
 				return nil, err
 			}
-			if g.Status == "running" && !a.Truthy("force") {
-				return nil, fmt.Errorf("Container %s is running; stop it first or pass force=true", js.NumStr(g.VMID))
+			if err := deleteContainerRefusal(g, a); err != nil {
+				return nil, err
 			}
 			upid, err := client.Delete(ctx, client.GuestPath(g), defined(js.O(
 				"purge", a.Get("purge"), "destroy-unreferenced-disks", a.Get("destroy_unreferenced_disks"), "force", a.Get("force"),

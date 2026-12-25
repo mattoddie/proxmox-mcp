@@ -115,6 +115,11 @@ func applyDeliberateChanges(ref *Obj, registered map[string]Info) {
 		if !js.Truthy(tool.ObjAt("annotations").Get("readOnlyHint")) && name != "proxmox_sync_realm" {
 			props.Set("dry_run", prop(dryRunProp))
 		}
+		// 0.8: tools that destroy data ask the user first, or take confirm.
+		if registered[name].Confirms {
+			props.Set("confirm", prop(confirmProp))
+			tool.Set("description", js.Str(tool.Get("description"))+confirmDescription)
+		}
 		if l := registered[name].List; l != nil {
 			if !props.Has("search") {
 				props.Set("search", prop(listSearchProp))
@@ -129,7 +134,7 @@ func applyDeliberateChanges(ref *Obj, registered map[string]Info) {
 		v := ref.ObjAt("variants").ObjAt(level)
 		text := strings.Replace(js.Str(v.Get("instructions")), "Write tools are enabled", listHelp+"Write tools are enabled", 1)
 		text = strings.Replace(text, "The server is read-only", listHelp+"The server is read-only", 1)
-		text = strings.Replace(text, "and before any delete. ", "and before any delete. "+dryRunHelp, 1)
+		text = strings.Replace(text, "and before any delete. ", "and before any delete. "+dryRunHelp+confirmHelp, 1)
 		v.Set("instructions", text)
 	}
 	read := ref.ObjAt("variants").ObjAt("read")

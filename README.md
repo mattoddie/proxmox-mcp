@@ -44,6 +44,7 @@ Ask about your cluster in plain English. The assistant picks from **300+ tools**
   - A small distroless Docker image (`ghcr.io/mattoddie/proxmox-mcp`) for `linux/amd64` and `linux/arm64`, serving Streamable HTTP for a long-running service.
   - A one-click MCP Bundle (`.mcpb`) for Claude Desktop on macOS, Windows and Linux: open it and fill in a settings form.
   - Plain binaries for macOS, Linux and Windows on `amd64` and `arm64`.
+- **✅ Asks before destroying data.** Tools that delete guests, disks, snapshots and backups, roll back or wipe disks ask you directly through your MCP client, naming what will be lost, so with clients that support elicitation the model can't use them on its own.
 - **🛡️ Safe by default.** The server is read-only unless you turn on writes. Deleting needs a second switch, and running commands inside guests needs a third. Tools that aren't allowed aren't registered at all, destructive tools are labelled so your MCP client asks before running them, every change can be previewed with `dry_run` and recorded in an audit log, and passwords and keys are redacted from output.
 - **🧰 Broad coverage.** It covers 19 toolsets: cluster, nodes, VMs, containers, guest agent, snapshots, storage, backups, tasks, access control, firewall, HA, SDN, Ceph, pools, replication, notifications, hardware and a raw API tool.
 - **⏱️ Task-aware.** Long operations such as starts, clones, migrations and backups run as Proxmox tasks. Tools wait for them and report the result with the end of the task log, or hand back the task ID to follow up later.

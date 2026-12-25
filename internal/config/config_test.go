@@ -350,3 +350,19 @@ func TestAuditLog(t *testing.T) {
 	wantErr(t, env(append(base, "PROXMOX_AUDIT_LOG", filepath.Join(dir, "missing", "audit.jsonl"))...), `^PROXMOX_AUDIT_LOG: cannot write to .*: no such file or directory`)
 	wantErr(t, env(append(base, "PROXMOX_AUDIT_LOG", dir)...), `^PROXMOX_AUDIT_LOG: cannot write to`)
 }
+
+func TestStatelessHTTPFollowsTransport(t *testing.T) {
+	env := map[string]string{"PROXMOX_URL": "http://pve.invalid", "PROXMOX_API_TOKEN": "root@pam!t=x"}
+	for _, http := range []bool{false, true} {
+		if http {
+			env["MCP_TRANSPORT"], env["MCP_AUTH_TOKEN"] = "http", strings.Repeat("t", 32)
+		}
+		cfg, err := Load(MapEnv(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Tools.StatelessHTTP != http {
+			t.Errorf("http %v: StatelessHTTP %v", http, cfg.Tools.StatelessHTTP)
+		}
+	}
+}

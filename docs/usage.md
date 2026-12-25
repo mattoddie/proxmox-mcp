@@ -148,6 +148,26 @@ Only the first request is previewed. Later steps, such as waiting for a task or 
 
 With `PROXMOX_AUDIT_LOG` set, every call of these tools, including previews, is recorded. Remote storage scans, `proxmox_query_url_metadata` and ACME directory lookups make the node connect to a server you name, so they count as changes too: they take `dry_run` and are recorded. See [Audit log](configuration.md#audit-log).
 
+### Confirming what destroys data
+
+Tools that destroy data ask you before going ahead. Your MCP client shows the question, built from the live state in Proxmox:
+
+> Permanently delete VM 101 "db" on node "pve2" and its 1 disk: scsi0 "local-lvm:vm-101-disk-0" (100G)? This can't be undone.
+
+| You're asked before | Tools |
+|---|---|
+| Deleting a guest | `proxmox_delete_vm`, `proxmox_delete_container` |
+| Destroying a guest's disks | `proxmox_unlink_vm_disk` with `destroy` or an `unusedN` disk, and `proxmox_update_vm_config` or `proxmox_update_container_config` deleting an `unusedN` entry |
+| Losing changes or a snapshot | `proxmox_rollback_snapshot`, `proxmox_delete_snapshot`, `proxmox_restore_backup` over an existing guest |
+| Deleting backups or volumes | `proxmox_delete_backup`, `proxmox_prune_backups`, `proxmox_delete_volume` |
+| Erasing disks or storage | `proxmox_wipe_disk`, `proxmox_init_disk_gpt`, `proxmox_create_disk_storage`, `proxmox_delete_disk_storage`, `proxmox_create_ceph_osd`, `proxmox_delete_ceph_osd`, `proxmox_delete_ceph_pool`, `proxmox_delete_ceph_fs` |
+
+Tick the box and accept to go ahead. Declining or dismissing it changes nothing, and the model is told not to try again unless you ask. The answer only counts once, for that exact call, and only while things are as you were shown them: if the model changes the arguments, or the guest's configuration changes before you answer, you're asked again. It expires after 10 minutes. The same tools don't ask when a call destroys nothing, such as detaching a disk or restoring to a new VMID, and [dry runs](#previewing-changes-with-dry_run) never ask.
+
+This uses MCP *elicitation*. It works over stdio with clients that support elicitation, and over HTTP with clients on MCP protocol version 2026-07-28 or later. Older clients over HTTP can't be asked, because the server answers each HTTP request on its own. Over HTTP the answer must reach the same server process that asked, so run one instance: after a restart in between, or behind a load balancer with several, you're simply asked again. Where the client can't ask, these tools need `confirm: true` instead, which the model should only pass once you've agreed.
+
+These don't ask: the raw API tool (`proxmox_api_request`, in the opt-in `raw` toolset), so leave it off if you rely on confirmations; deletes that only remove configuration, such as a firewall rule or a user; backups and backup jobs that prune older ones by their retention rules; moving a disk with `delete_source`, which removes the original once it has been copied; and commands run inside guests.
+
 ### Create or update: `save_*` tools
 
 Named configuration objects, such as users, groups, roles, realms, metric servers, notification targets and SDN zones, are managed with one `proxmox_save_*` tool each:
@@ -159,7 +179,7 @@ Named configuration objects, such as users, groups, roles, realms, metric server
 
 Deleting needs `PROXMOX_ALLOW_DELETES=true` as well. With it off, the delete tools don't exist and the raw API tool refuses `DELETE` requests. Deleting a guest also deletes its disks, so a recent backup matters. Proxmox refuses to delete guests with **Protection** turned on, whatever proxmox-mcp allows.
 
-Some changes are hard to undo even without deletes: rolling back a snapshot discards everything since the snapshot, and restoring a backup over an existing guest replaces it. These tools are marked destructive so your client asks first.
+Some changes are hard to undo even without deletes: rolling back a snapshot discards everything since the snapshot, and restoring a backup over an existing guest replaces it. These tools [ask you first](#confirming-what-destroys-data).
 
 ## Running commands in guests
 
