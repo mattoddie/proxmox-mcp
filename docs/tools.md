@@ -1340,7 +1340,7 @@ Move a VM disk to another storage (works live on running VMs) or reassign it to 
 
 🔴 delete · destructive
 
-Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. Also deletes unusedN entries' volumes when given with destroy=true.
+Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. An unusedN entry's volume is always permanently deleted, even without destroy.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

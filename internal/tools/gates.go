@@ -40,8 +40,8 @@ func configKeys(v any) []string {
 	return out
 }
 
-// deletesUnusedVolume reports whether a `delete` parameter removes an unusedN key, which
-// destroys that volume rather than just detaching it.
+// deletesUnusedVolume reports whether a `delete` parameter (or unlink's `idlist`) removes an
+// unusedN key, which destroys that volume rather than just detaching it.
 func deletesUnusedVolume(v any) bool {
 	for _, k := range configKeys(v) {
 		if unusedKeyRe.MatchString(k) {

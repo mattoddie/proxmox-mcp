@@ -73,6 +73,26 @@ func vmsJoin(v any, sep string) string {
 	return strings.Join(parts, sep)
 }
 
+// unlinkResult says what unlinking disks did. Proxmox always destroys the volume of an unusedN
+// entry, with or without destroy.
+func unlinkResult(disks []string, destroy bool) string {
+	var detached, destroyed []string
+	for _, d := range disks {
+		if destroy || unusedKeyRe.MatchString(d) {
+			destroyed = append(destroyed, d)
+		} else {
+			detached = append(detached, d)
+		}
+	}
+	switch {
+	case len(detached) == 0:
+		return "destroyed"
+	case len(destroyed) == 0:
+		return "detached (now unused disks)"
+	}
+	return "detached " + strings.Join(detached, ", ") + " (now unused disks); destroyed " + strings.Join(destroyed, ", ")
+}
+
 func vmsCommonParams(a *Obj) *Obj {
 	ipconfig := js.NewObj()
 	if ip := a.ObjAt("ipconfig"); ip != nil {
@@ -1531,7 +1551,7 @@ func registerVms(c *Context) {
 	c.Define("proxmox_unlink_vm_disk", Def{
 		Toolset:     "vms",
 		Title:       "Detach or delete VM disks",
-		Description: "Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. Also deletes unusedN entries' volumes when given with destroy=true.",
+		Description: "Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. An unusedN entry's volume is always permanently deleted, even without destroy.",
 		Delete:      true,
 		Input: []Prop{
 			P("vmid", vmidArg),
@@ -1547,7 +1567,7 @@ func registerVms(c *Context) {
 			if _, err := client.Put(ctx, client.GuestPath(g)+"/unlink", defined(js.O("idlist", vmsJoin(a.Get("disks"), ","), "force", a.Get("destroy")))); err != nil {
 				return nil, err
 			}
-			return refWith(g, "disks", a.Get("disks"), "result", pick(a.Truthy("destroy"), "destroyed", "detached (now unused disks)")), nil
+			return refWith(g, "disks", a.Get("disks"), "result", unlinkResult(a.Strs("disks"), a.Truthy("destroy"))), nil
 		},
 	})
 
