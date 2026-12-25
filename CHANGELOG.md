@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+### Fixed
+
+- The question `proxmox_prune_backups` asks names every backup that would be deleted. Before, it named the first 10 and only counted the rest.
+
 ## [0.8.0] - 2026-12-25
 
 Tools that destroy data now ask you first, through your MCP client. If your client can't show the question, those calls need `confirm: true`: see [Confirming what destroys data](docs/usage.md#confirming-what-destroys-data). proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.

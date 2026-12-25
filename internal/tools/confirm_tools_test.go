@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ var confirmedCalls = []struct{ tool, args, question string }{
 	{"proxmox_rollback_snapshot", `{"vmid":100,"snapname":"pre-upgrade"}`, `Roll VM 100 "web" on node "pve1" back to snapshot "pre-upgrade" (taken 2026-01-01 10:00 UTC)? Everything since then is lost, on its disks and in its configuration. It's running now and will be stopped. This can't be undone.`},
 	{"proxmox_delete_volume", `{"node":"pve1","volume":"local-lvm:vm-9-disk-0"}`, `Permanently delete the volume "local-lvm:vm-9-disk-0" (1 GiB) from storage "local-lvm" on node "pve1"? This can't be undone.`},
 	{"proxmox_delete_backup", `{"volid":"` + confirmBackup + `","node":"pve1"}`, `Permanently delete the backup "` + confirmBackup + `" (1 GiB) from storage "local" on node "pve1"? This can't be undone.`},
-	{"proxmox_prune_backups", `{"storage":"local","node":"pve1"}`, `Permanently delete 2 of the 3 backups on storage "local": "local:backup/a", "local:backup/b"? This can't be undone.`},
+	{"proxmox_prune_backups", `{"storage":"local","node":"pve1"}`, `Permanently delete 2 of the 3 backups on storage "local"? This can't be undone. To delete: "local:backup/a", "local:backup/b".`},
 	{"proxmox_restore_backup", `{"volid":"` + confirmBackup + `","vmid":101,"force":true}`, `Restore the backup "` + confirmBackup + `" over VM 101 "db" on node "pve2"? This destroys the current guest and its 2 disks: scsi0 "local-lvm:vm-101-disk-0" (100G), unused0 "local-lvm:vm-101-disk-1". This can't be undone.`},
 	{"proxmox_wipe_disk", `{"node":"pve1","disk":"/dev/sdb"}`, `Wipe a disk on node "pve1"? ALL DATA is erased on "/dev/sdb" ("Example SSD", serial "S123", 1 TiB, in use: "LVM"). This can't be undone.`},
 	{"proxmox_init_disk_gpt", `{"node":"pve1","disk":"/dev/sdz"}`, `Write a new, empty partition table on node "pve1"? ALL DATA is erased on "/dev/sdz". This can't be undone.`},
@@ -220,6 +221,25 @@ func TestQuestionNamesEveryDevice(t *testing.T) {
 	match(t, asked, `"/dev/sdk", "/dev/sdl"\. This`)
 }
 
+// Every backup that a prune deletes is named, however many there are.
+func TestPruneQuestionNamesEveryBackup(t *testing.T) {
+	env := startEnv(t)
+	list := []string{}
+	for i := 10; i < 40; i++ {
+		list = append(list, fmt.Sprintf(`{"volid":"local:backup/b%d","mark":"remove"}`, i))
+	}
+	env.mock.Reply("GET", `/prunebackups$`, "["+strings.Join(list, ",")+"]")
+	var asked string
+	s := connectAnswering(t, env.client, toolOptions("all"), func(q string) *mcp.ElicitResult {
+		asked = q
+		return &mcp.ElicitResult{Action: "decline"}
+	})
+	callOn(t, s, "proxmox_prune_backups", `{"storage":"local","node":"pve1"}`)
+	if n := strings.Count(asked, `"local:backup/b`); n != 30 {
+		t.Errorf("named %d of 30 backups: %s", n, asked)
+	}
+}
+
 // A restore that found no guest to overwrite must not tell Proxmox to overwrite one: it may
 // have appeared since, or the token may not see it.
 func TestRestoreForcesOnlyWhatItAskedAbout(t *testing.T) {
@@ -286,6 +306,4 @@ func TestQuotedCannotPassForTheQuestion(t *testing.T) {
 	if strings.Contains(got, "\n") || len([]rune(got)) > maxQuotedLen+20 || !strings.HasPrefix(got, `"web\"?\n\n`) {
 		t.Fatalf("quoted: %s", got)
 	}
-	items := strings.Split(strings.Repeat("a,", 12)+"a", ",")
-	eqStr(t, listed(items), strings.Repeat("a, ", 9)+"a and 3 more")
 }
