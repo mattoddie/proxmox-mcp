@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+Tools that destroy data now ask you first, through your MCP client. If your client can't show the question, those calls need `confirm: true`: see [Confirming what destroys data](docs/usage.md#confirming-what-destroys-data). proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
+
 ### Added
 
 - Tools that destroy data now ask you to confirm through your MCP client (elicitation) before going ahead, naming what is lost: the guest and its disks, the snapshot and when it was taken, the backups, or the disk's model and serial number. This covers deleting guests, snapshots, volumes and backups, pruning backups, deleting a replication job with its copy on the target node, rolling back, restoring over an existing guest, destroying VM disks and `unusedN` volumes, wiping or formatting disks, and destroying local storage, Ceph OSDs, pools and file systems. Declining changes nothing. The answer counts once, only for that exact call and only while the guest is as it was shown, and expires after 10 minutes. It works over stdio, and over HTTP for clients on MCP protocol 2026-07-28 or later. Dry runs never ask, and nor do the opt-in raw API tool, deletes that only remove configuration, or backups that prune older ones.
@@ -225,7 +229,8 @@ These changes align tool, argument and setting names with the other mattoddie MC
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.4...HEAD
+[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.4...v0.8.0
 [0.7.4]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.1...v0.7.2
