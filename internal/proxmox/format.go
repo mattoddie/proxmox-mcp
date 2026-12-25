@@ -285,10 +285,15 @@ func SummarizeNets(config *js.Obj) *js.Obj {
 var (
 	secretKeyRe     = regexp.MustCompile(`(?i)pass(word|wd|phrase)?$|secret|private|^token$|apikey|api[-_]?key|^subscription-?key$|^client-key$|^encryption-key$|^keyring$|cipassword|smtp-password|hmac|^ticket$|^otel-headers$`)
 	urlCredentialRe = regexp.MustCompile(`(?i)(\b[a-z][a-z0-9+.-]*://[^\s/:@]+:)[^\s/@]+@`)
-	base64Re        = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
-	whitespaceRe    = regexp.MustCompile(`\s+`)
-	binaryRe        = regexp.MustCompile(`[\x00-\x08\x0e-\x1f\x{FFFD}]`)
-	lineSplitRe     = regexp.MustCompile(`\r?\n`)
+	// propertySecretRe matches a secret inside a property string: password=… in mount options,
+	// key=… in a realm's tfa, apitoken=… in a remote migration's target-endpoint.
+	propertySecretRe = regexp.MustCompile(`(?i)(^|,)(\s*(?:pass|passwd|password|secret|apitoken|key)=)[^,\r\n]+`)
+	// namedValueRe matches a webhook header or secret as Proxmox stores it: name=…,value=<base64>.
+	namedValueRe = regexp.MustCompile(`(?i)^(name=[^,]*,value=).+$`)
+	base64Re     = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+	whitespaceRe = regexp.MustCompile(`\s+`)
+	binaryRe     = regexp.MustCompile(`[\x00-\x08\x0e-\x1f\x{FFFD}]`)
+	lineSplitRe  = regexp.MustCompile(`\r?\n`)
 )
 
 // Redacted replaces secret values.
@@ -395,7 +400,8 @@ func redactAll(v any) any {
 }
 
 // RedactSecrets replaces the values of password/secret/key-like fields with "<redacted>",
-// recursively, and user:password@ credentials inside URLs.
+// recursively, and those inside other values: user:password@ in URLs, password=… in property
+// strings and the values of webhook headers.
 func RedactSecrets(value any, opts ...RedactOptions) any {
 	var opt RedactOptions
 	if len(opts) > 0 {
@@ -453,9 +459,14 @@ func redact(value any, opt RedactOptions) any {
 		}
 		return out
 	case string:
-		if strings.Contains(x, "@") {
-			return urlCredentialRe.ReplaceAllString(x, "${1}"+Redacted+"@")
+		if strings.Contains(x, "=") {
+			x = propertySecretRe.ReplaceAllString(x, "${1}${2}"+Redacted)
+			x = namedValueRe.ReplaceAllString(x, "${1}"+Redacted)
 		}
+		if strings.Contains(x, "@") {
+			x = urlCredentialRe.ReplaceAllString(x, "${1}"+Redacted+"@")
+		}
+		return x
 	}
 	return value
 }

@@ -2130,7 +2130,7 @@ Get one storage definition (full config, secrets redacted) and its status/usage 
 
 🟠 write · destructive
 
-Create a storage definition, or update an existing one (decided by whether the storage ID exists). Typed fields cover dir, nfs, cifs, lvm, lvmthin, zfspool, pbs, cephfs, rbd and iscsi; anything else goes in `extra`. On update, type and location fields (path, export, share, vgname, thinpool, datastore, portal, target) can't be changed. Use proxmox_scan_storage first to discover NFS exports, CIFS shares, PBS datastores, VGs and pools. Passwords and keys are redacted from the output.
+Create a storage definition, or update an existing one (decided by whether the storage ID exists). Typed fields cover dir, nfs, cifs, lvm, lvmthin, zfspool, pbs, cephfs, rbd and iscsi; anything else goes in `extra`. On update, type and location fields (path, export, share, vgname, thinpool, datastore, portal, target) can't be changed. Use proxmox_scan_storage first to discover NFS exports, CIFS shares, PBS datastores, VGs and pools. Passwords and keys are redacted from the output. Backup jobs without their own retention delete older backups by the storage's, so changing prune_backups to anything but keep_all needs delete access (PROXMOX_ALLOW_DELETES).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2249,7 +2249,7 @@ Set a volume's notes or protection flag. Protection (backups only) prevents prun
 
 🔴 delete · destructive
 
-Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks still referenced by a guest config can't be deleted; detach them first. Protected backups must be unprotected with proxmox_update_volume. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
+Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks attached to the guest they belong to are refused: detach them first (proxmox_unlink_vm_disk), then delete them here or as the guest's unusedN entry. Proxmox doesn't check this itself, and a guest this token can't see can't be checked. Protected backups must be unprotected with proxmox_update_volume. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -3220,7 +3220,7 @@ Get an authentication realm's configuration (servers, base DN, sync options, Ope
 
 🟠 write · destructive
 
-Create (create=true, with `type`) or update an authentication realm: LDAP/AD (server1, base_dn, user_attr, bind_dn + bind_password, mode), OpenID Connect (issuer_url, client_id, client_key, username_claim) or pam/pve (comment, default, tfa). Only the given fields change on update. Anything else via `extra` (e.g. group_dn, filter, sync_attributes, groups-claim). Secrets are never echoed back.
+Create (create=true, with `type`) or update an authentication realm: LDAP/AD (server1, base_dn, user_attr, bind_dn + bind_password, mode), OpenID Connect (issuer_url, client_id, client_key, username_claim) or pam/pve (comment, default, tfa). Only the given fields change on update. Anything else via `extra` (e.g. group_dn, filter, sync_attributes, groups-claim). Secrets are never echoed back. sync_defaults_options that remove vanished entries or ACLs need delete access (PROXMOX_ALLOW_DELETES).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -3329,7 +3329,7 @@ List scheduled realm sync jobs (periodic LDAP/AD/OpenID user and group sync) wit
 
 🟠 write
 
-Create (create=true, with realm and schedule) or update a scheduled realm sync job. Check schedules with proxmox_simulate_schedule. For a one-off sync use proxmox_sync_realm. remove_vanished with entry or acl needs delete access (PROXMOX_ALLOW_DELETES).
+Create (create=true, with realm and schedule) or update a scheduled realm sync job. Check schedules with proxmox_simulate_schedule. For a one-off sync use proxmox_sync_realm. remove_vanished with entry or acl (given or from the realm's defaults) needs delete access (PROXMOX_ALLOW_DELETES).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

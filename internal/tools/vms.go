@@ -685,6 +685,15 @@ func deleteVMRefusal(g proxmox.GuestRef, a *Obj) error {
 	return nil
 }
 
+// protectedVMRefusal refuses to delete a VM with protection on, as Proxmox does. config is from
+// guestConfig, and nil when it couldn't be read.
+func protectedVMRefusal(g proxmox.GuestRef, config *Obj) error {
+	if config != nil && config.Has("protection") && paramTruthy(config.ObjAt("protection").Get("value")) {
+		return fmt.Errorf("VM %s is protected, so Proxmox won't delete it; turn protection off first (proxmox_update_vm_config)", js.NumStr(g.VMID))
+	}
+	return nil
+}
+
 // updateVMRefusal refuses a config update that would destroy the disks it removes.
 func updateVMRefusal(a *Obj) error {
 	if extra := a.ObjAt("extra"); extra != nil && extra.Has("force") {
@@ -1710,7 +1719,12 @@ func registerVms(c *Context) {
 			if err := deleteVMRefusal(g, a); err != nil {
 				return question{}, err
 			}
-			return c.deleteGuestQuestion(ctx, g, a), nil
+			q := c.deleteGuestQuestion(ctx, g, a)
+			config, _ := q.Record.(*Obj)
+			if err := protectedVMRefusal(g, config); err != nil {
+				return question{}, err
+			}
+			return q, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := vm(ctx, a)
@@ -1721,7 +1735,12 @@ func registerVms(c *Context) {
 			if err := deleteVMRefusal(g, a); err != nil {
 				return nil, err
 			}
-			if g.Status != "stopped" && !g.Template {
+			stopping := g.Status != "stopped" && !g.Template
+			if stopping {
+				// Proxmox would refuse only after the VM was stopped.
+				if err := protectedVMRefusal(g, c.guestConfig(ctx, g)); err != nil {
+					return nil, err
+				}
 				upid, err := client.Post(ctx, base+"/status/stop", defined(js.O("skiplock", a.Get("skiplock"))))
 				if err != nil {
 					return nil, err
@@ -1735,10 +1754,17 @@ func registerVms(c *Context) {
 				}
 			}
 			upid, err := client.Delete(ctx, base, defined(js.O("purge", a.Get("purge"), "destroy-unreferenced-disks", a.Get("destroy_unreferenced_disks"), "skiplock", a.Get("skiplock"))))
+			var out *Obj
+			if err == nil {
+				out, err = runTask(ctx, client, upid, a.Get("wait"), refWith(g, "deleted", true))
+			}
+			if err != nil && stopping {
+				return nil, fmt.Errorf("VM %s was stopped but not deleted: %w", js.NumStr(g.VMID), err)
+			}
 			if err != nil {
 				return nil, err
 			}
-			return runTask(ctx, client, upid, a.Get("wait"), refWith(g, "deleted", true))
+			return out, nil
 		},
 	})
 

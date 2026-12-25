@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mattoddie/proxmox-mcp/internal/js"
@@ -270,6 +271,60 @@ func storageVolumeStorage(a *Obj) (string, error) {
 	return js.Str(storage), nil
 }
 
+// guestDiskRe finds the owner in the name of a guest's disk: vm-100-disk-0, base-100-disk-0,
+// subvol-200-disk-0, or 100/vm-100-disk-0.qcow2 on a file-based storage.
+var guestDiskRe = regexp.MustCompile(`(?:^|[:/])(?:vm|base|subvol|basevol)-(\d+)-[^/]*$`)
+
+// attachedVolumeRefusal refuses to delete a disk that its guest still uses. Proxmox deletes it
+// without looking at the guest's config. unusedN entries are detached, so they don't count.
+func (c *Context) attachedVolumeRefusal(ctx context.Context, storage, volume string) error {
+	m := guestDiskRe.FindStringSubmatch(volume)
+	if m == nil {
+		return nil
+	}
+	if !strings.Contains(volume, ":") {
+		volume = storage + ":" + volume
+	}
+	guests, err := c.Client.GetList(ctx, "/cluster/resources", js.O("type", "vm"))
+	if err != nil {
+		return err
+	}
+	vmid := js.Num(m[1])
+	if !slices.ContainsFunc(guests, func(r *Obj) bool { return js.Num(r.Get("vmid")) == vmid }) {
+		return nil // no such guest, or one this token can't see
+	}
+	g, err := c.Client.ResolveGuest(ctx, vmid, "", "")
+	if err != nil {
+		return err
+	}
+	config := c.guestConfig(ctx, g)
+	if config == nil {
+		current, err := c.Client.GetObj(ctx, c.Client.GuestPath(g)+"/config", nil)
+		if err != nil {
+			return fmt.Errorf("couldn't check whether %s still uses %s: %w", guestLabel(g), quoted(volume), err)
+		}
+		config = js.NewObj()
+		for _, k := range current.Keys() {
+			config.Set(k, js.O("value", current.Get(k)))
+		}
+	}
+	for _, k := range config.Keys() {
+		if unusedKeyRe.MatchString(k) {
+			continue
+		}
+		for _, setting := range []any{config.ObjAt(k).Get("value"), config.ObjAt(k).Get("pending")} {
+			if used, _ := guestVolume(k, setting); used == volume {
+				how := "with proxmox_unlink_vm_disk"
+				if g.Type == "lxc" {
+					how = "with proxmox_update_container_config (a rootfs can't be detached)"
+				}
+				return fmt.Errorf("%s still uses %s as %s, so deleting it would break the guest; detach it first %s", guestLabel(g), quoted(volume), k, how)
+			}
+		}
+	}
+	return nil
+}
+
 var importVolumeArg = Str().Min(1).D("Importable guest, e.g. \"esxi1:ha-datacenter/datastore1/web01/web01.vmx\" or \"local:import/appliance.ova\" (see proxmox_list_storage_content content=import)")
 
 // getImportMetadata reads what Proxmox recognises in an importable guest (an ESXi VM or an OVA/OVF).
@@ -433,7 +488,7 @@ func registerStorage(c *Context) {
 	c.Define("proxmox_save_storage", Def{
 		Toolset:     "storage",
 		Title:       "Create or update storage",
-		Description: "Create a storage definition, or update an existing one (decided by whether the storage ID exists). Typed fields cover dir, nfs, cifs, lvm, lvmthin, zfspool, pbs, cephfs, rbd and iscsi; anything else goes in `extra`. On update, type and location fields (path, export, share, vgname, thinpool, datastore, portal, target) can't be changed. Use proxmox_scan_storage first to discover NFS exports, CIFS shares, PBS datastores, VGs and pools. Passwords and keys are redacted from the output.",
+		Description: "Create a storage definition, or update an existing one (decided by whether the storage ID exists). Typed fields cover dir, nfs, cifs, lvm, lvmthin, zfspool, pbs, cephfs, rbd and iscsi; anything else goes in `extra`. On update, type and location fields (path, export, share, vgname, thinpool, datastore, portal, target) can't be changed. Use proxmox_scan_storage first to discover NFS exports, CIFS shares, PBS datastores, VGs and pools. Passwords and keys are redacted from the output. Backup jobs without their own retention delete older backups by the storage's, so changing prune_backups to anything but keep_all needs delete access (PROXMOX_ALLOW_DELETES).",
 		Input: []Prop{
 			P("storage", Str().D("Storage ID to create or update, e.g. \"nas-backup\"")),
 			P("type", Enum(storageTypes...).Opt().D("Storage type (required when creating)")),
@@ -529,6 +584,9 @@ func registerStorage(c *Context) {
 			), a.Get("extra"))
 			if err != nil {
 				return nil, err
+			}
+			if !c.AllowDeletes && setsPruning(js.Spread(params, js.O("delete", a.Get("delete")))) {
+				return nil, errors.New("Backup jobs without their own retention delete older backups by the storage's, so changing prune_backups needs delete access (PROXMOX_ALLOW_DELETES=true), except to {keep_all: true}")
 			}
 			storage := a.Str("storage")
 			var result any
@@ -717,7 +775,7 @@ func registerStorage(c *Context) {
 	c.Define("proxmox_delete_volume", Def{
 		Toolset:     "storage",
 		Title:       "Delete volume",
-		Description: "Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks still referenced by a guest config can't be deleted; detach them first. Protected backups must be unprotected with proxmox_update_volume.",
+		Description: "Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks attached to the guest they belong to are refused: detach them first (proxmox_unlink_vm_disk), then delete them here or as the guest's unusedN entry. Proxmox doesn't check this itself, and a guest this token can't see can't be checked. Protected backups must be unprotected with proxmox_update_volume.",
 		Input:       []Prop{P("node", nodeArg), P("volume", storageVolumeArg), P("storage", storageVolStArg), P("wait", waitArg)},
 		Delete:      true,
 		Confirm: func(ctx context.Context, a *Obj) (question, error) {
@@ -729,6 +787,9 @@ func registerStorage(c *Context) {
 			if err != nil {
 				return question{}, err
 			}
+			if err := c.attachedVolumeRefusal(ctx, storage, a.Str("volume")); err != nil {
+				return question{}, err
+			}
 			return c.deleteVolumeQuestion(ctx, "volume", node, storage, a.Get("volume")), nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
@@ -738,6 +799,9 @@ func registerStorage(c *Context) {
 			}
 			storage, err := storageVolumeStorage(a)
 			if err != nil {
+				return nil, err
+			}
+			if err := c.attachedVolumeRefusal(ctx, storage, a.Str("volume")); err != nil {
 				return nil, err
 			}
 			res, err := client.Delete(ctx, "/nodes/"+enc(node)+"/storage/"+enc(storage)+"/content/"+enc(a.Get("volume")), nil)

@@ -192,6 +192,15 @@ type rawRule struct {
 	reason string
 }
 
+// rawTouchesACMEPlugins reports whether the raw tool's path argument is an ACME plugin, whose
+// `data` holds DNS API credentials.
+func rawTouchesACMEPlugins(path string) bool {
+	if decoded, err := decodeURIComponent(path); err == nil {
+		path = decoded
+	}
+	return rawAcmeRe.MatchString(strings.TrimPrefix(rawSlashesRe.ReplaceAllString(path, "/"), "/api2/json"))
+}
+
 func rawParamTrue(key string) func(*Obj) bool {
 	return func(p *Obj) bool { return paramTruthy(p.Get(key)) }
 }
@@ -245,8 +254,28 @@ var rawRules = []rawRule{
 		return p.Present("prune-backups") || paramTruthy(p.Get("remove")) || deletesKey(p.Get("delete"), "remove", "prune-backups")
 	}, gate: Delete,
 		reason: "sets a backup job to prune older backups"},
+	// Backup jobs without their own retention prune by the storage's.
+	{path: regexp.MustCompile(`(?i)^/storage(/[^/]+)?/?$`), nonGET: true, when: setsPruning, gate: Delete,
+		reason: "changes the storage's backup retention, by which backup jobs delete older backups"},
+	// remove_job is how Proxmox deletes a replication job, with its copy on the target node.
+	{path: regexp.MustCompile(`(?i)^/cluster/replication(/[^/]+)?/?$`), nonGET: true, when: rawParamSet("remove_job"), gate: Delete,
+		reason: "removes the replication job, and with remove_job=full its copy on the target node"},
 	// Realm sync with remove-vanished entry or acl deletes users, groups and ACLs that are no
-	// longer in the directory.
+	// longer in the directory. Without remove-vanished it goes by the realm's defaults, which
+	// can say so too.
+	{path: regexp.MustCompile(`(?i)^/access/domains(/[^/]+)?/?$`), nonGET: true, when: func(p *Obj) bool {
+		return syncDefaultsRemove(p.Get("sync-defaults-options"))
+	}, gate: Delete,
+		reason: "makes realm syncs remove vanished users, groups or ACLs by default"},
+	{path: regexp.MustCompile(`(?i)^/access/domains/[^/]+/sync/?$`), nonGET: true, when: func(p *Obj) bool {
+		return !p.Present("remove-vanished") && !paramTruthy(p.Get("dry-run"))
+	}, gate: Delete,
+		reason: "removes vanished users, groups or ACLs if the realm's defaults say so (pass remove-vanished=none to keep them)"},
+	{path: regexp.MustCompile(`(?i)^/cluster/jobs/realm-sync/[^/]+/?$`), nonGET: true, when: func(p *Obj) bool {
+		// Only creating a job names the realm.
+		return (p.Present("realm") && !p.Present("remove-vanished")) || deletesKey(p.Get("delete"), "remove-vanished")
+	}, gate: Delete,
+		reason: "makes the job remove vanished users, groups or ACLs if the realm's defaults say so (pass remove-vanished=none to keep them)"},
 	{path: regexp.MustCompile(`(?i)^/(access/domains/[^/]+/sync|cluster/jobs/realm-sync/[^/]+)/?$`), nonGET: true, when: func(p *Obj) bool {
 		return removesVanished(p.Get("remove-vanished")) && !paramTruthy(p.Get("dry-run"))
 	}, gate: Delete,

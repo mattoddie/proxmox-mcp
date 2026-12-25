@@ -190,7 +190,11 @@ var controlParams = map[string]bool{"digest": true, "delete": true, "revert": tr
 func (i *Intercepted) Preview() *js.Obj {
 	send := js.O("method", i.Method, "path", i.Path)
 	out := js.O("dry_run", true, "would_send", send)
-	opt := RedactOptions{Keys: i.Secrets}
+	secrets := i.Secrets
+	if strings.HasPrefix(strings.ToLower(i.Path), "/cluster/acme/plugins") {
+		secrets = append([]string{"data"}, secrets...)
+	}
+	opt := RedactOptions{Keys: secrets}
 	if i.Params != nil && i.Params.Len() > 0 {
 		send.Set("params", RedactSecrets(i.Params, opt))
 	}
@@ -202,7 +206,7 @@ func (i *Intercepted) Preview() *js.Obj {
 		return out
 	}
 	if i.ConfigPath() {
-		out.Set("changes", diff(i.Current, i.Params, i.Secrets))
+		out.Set("changes", diff(i.Current, i.Params, secrets))
 	}
 	return out
 }
@@ -282,5 +286,5 @@ func change(secret bool, from, to any) *js.Obj {
 			to = Redacted
 		}
 	}
-	return js.O("from", from, "to", to)
+	return RedactSecrets(js.O("from", from, "to", to)).(*js.Obj)
 }

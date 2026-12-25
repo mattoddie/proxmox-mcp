@@ -995,7 +995,7 @@ func registerAccess(c *Context) {
 	c.Define("proxmox_save_realm", Def{
 		Toolset:     accessToolset,
 		Title:       "Create or update a realm",
-		Description: "Create (create=true, with `type`) or update an authentication realm: LDAP/AD (server1, base_dn, user_attr, bind_dn + bind_password, mode), OpenID Connect (issuer_url, client_id, client_key, username_claim) or pam/pve (comment, default, tfa). Only the given fields change on update. Anything else via `extra` (e.g. group_dn, filter, sync_attributes, groups-claim). Secrets are never echoed back.",
+		Description: "Create (create=true, with `type`) or update an authentication realm: LDAP/AD (server1, base_dn, user_attr, bind_dn + bind_password, mode), OpenID Connect (issuer_url, client_id, client_key, username_claim) or pam/pve (comment, default, tfa). Only the given fields change on update. Anything else via `extra` (e.g. group_dn, filter, sync_attributes, groups-claim). Secrets are never echoed back. sync_defaults_options that remove vanished entries or ACLs need delete access (PROXMOX_ALLOW_DELETES).",
 		Write:       true,
 		Destructive: True,
 		Input: []Prop{
@@ -1051,6 +1051,9 @@ func registerAccess(c *Context) {
 			), a.Get("extra"))
 			if err != nil {
 				return nil, err
+			}
+			if !c.AllowDeletes && syncDefaultsRemove(params.Get("sync-defaults-options")) {
+				return nil, errors.New("sync_defaults_options with remove-vanished=entry or acl makes syncs of this realm delete users, groups or ACLs and needs delete access (PROXMOX_ALLOW_DELETES=true)")
 			}
 			if a.Truthy("create") {
 				if !a.Truthy("type") {
@@ -1109,8 +1112,7 @@ func registerAccess(c *Context) {
 					if err != nil {
 						return nil, err
 					}
-					defaults := proxmox.ParsePropertyString(js.Str(or(cfg.Get("sync-defaults-options"), "")), "")
-					removes = removesVanished(defaults.Get("remove-vanished")) || paramTruthy(defaults.Get("purge"))
+					removes = syncDefaultsRemove(cfg.Get("sync-defaults-options"))
 				}
 				if removes {
 					return nil, errors.New("Removing vanished users, groups or ACLs (remove_vanished with entry or acl, here or in the realm's sync defaults) deletes them and needs delete access (PROXMOX_ALLOW_DELETES=true); pass remove_vanished='none' or 'properties', or dry_run=true")
@@ -1226,7 +1228,7 @@ func registerAccess(c *Context) {
 	c.Define("proxmox_save_realm_sync_job", Def{
 		Toolset:     accessToolset,
 		Title:       "Create or update a realm sync job",
-		Description: "Create (create=true, with realm and schedule) or update a scheduled realm sync job. Check schedules with proxmox_simulate_schedule. For a one-off sync use proxmox_sync_realm. remove_vanished with entry or acl needs delete access (PROXMOX_ALLOW_DELETES).",
+		Description: "Create (create=true, with realm and schedule) or update a scheduled realm sync job. Check schedules with proxmox_simulate_schedule. For a one-off sync use proxmox_sync_realm. remove_vanished with entry or acl (given or from the realm's defaults) needs delete access (PROXMOX_ALLOW_DELETES).",
 		Write:       true,
 		Destructive: False,
 		Input: []Prop{
@@ -1245,6 +1247,9 @@ func registerAccess(c *Context) {
 			if !c.AllowDeletes && removesVanished(a.Get("remove_vanished")) {
 				return nil, errors.New("remove_vanished with entry or acl makes every run delete users, groups or ACLs and needs delete access (PROXMOX_ALLOW_DELETES=true)")
 			}
+			if !c.AllowDeletes && deletesKey(a.Get("delete"), "remove-vanished") {
+				return nil, errors.New("Without remove-vanished the job goes by the realm's sync defaults, which can delete users, groups or ACLs, so removing it needs delete access (PROXMOX_ALLOW_DELETES=true); set remove_vanished='none' instead")
+			}
 			params := defined(js.O(
 				"enabled", a.Get("enabled"),
 				"scope", a.Get("scope"),
@@ -1256,6 +1261,16 @@ func registerAccess(c *Context) {
 			if a.Truthy("create") {
 				if !a.Truthy("realm") || !a.Truthy("schedule") {
 					return nil, errors.New("realm and schedule are required when creating a realm sync job")
+				}
+				if !c.AllowDeletes && !a.Defined("remove_vanished") {
+					// Proxmox falls back to the realm's sync defaults, so check those.
+					cfg, err := client.GetObj(ctx, "/access/domains/"+enc(a.Get("realm")), nil)
+					if err != nil {
+						return nil, err
+					}
+					if syncDefaultsRemove(cfg.Get("sync-defaults-options")) {
+						return nil, errors.New("This realm's sync defaults remove vanished users, groups or ACLs, so every run of the job would, which needs delete access (PROXMOX_ALLOW_DELETES=true); pass remove_vanished='none' or 'properties'")
+					}
 				}
 				if _, err := client.Post(ctx, path, js.Spread(js.O("realm", a.Get("realm"), "schedule", a.Get("schedule")), params)); err != nil {
 					return nil, err

@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mattoddie/proxmox-mcp/internal/config"
+	"github.com/mattoddie/proxmox-mcp/internal/proxmox/proxmoxtest"
 )
 
 const confirmBackup = "local:backup/vzdump-qemu-101-2026_01_01-02_00_00.vma.zst"
@@ -306,4 +307,71 @@ func TestQuotedCannotPassForTheQuestion(t *testing.T) {
 	if strings.Contains(got, "\n") || len([]rune(got)) > maxQuotedLen+20 || !strings.HasPrefix(got, `"web\"?\n\n`) {
 		t.Fatalf("quoted: %s", got)
 	}
+}
+
+// Proxmox deletes a guest's disk from storage without checking whether the guest still uses it,
+// so the tool does.
+func TestDeleteVolumeRefusesAttachedDisks(t *testing.T) {
+	env := startEnv(t)
+	mockConfirmDetails(env)
+	env.mock.Reply("GET", `^/nodes/pve2/qemu/101/pending$`, `[{"key":"scsi0","value":"local-lvm:vm-101-disk-0,size=100G"},{"key":"scsi1","pending":"local-lvm:vm-101-disk-3"},{"key":"unused0","value":"local-lvm:vm-101-disk-1"}]`)
+	asked := 0
+	s := connectAnswering(t, env.client, toolOptions("all"), func(string) *mcp.ElicitResult { asked++; return accept(true) })
+	for args, want := range map[string]string{
+		`{"node":"pve2","volume":"local-lvm:vm-101-disk-0"}`:             `VM 101 .*scsi0.*proxmox_unlink_vm_disk`,
+		`{"node":"pve2","volume":"local-lvm:vm-101-disk-3"}`:             `VM 101 .*scsi1`,
+		`{"node":"pve2","volume":"vm-101-disk-0","storage":"local-lvm"}`: `VM 101 .*scsi0`,
+		`{"node":"pve1","volume":"local-lvm:vm-200-disk-0"}`:             `container 200 .*rootfs`,
+	} {
+		match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_volume", args)), want, args)
+	}
+	if n := len(env.mock.Writes()); asked != 0 || n != 0 {
+		t.Fatalf("asked %d times, %d writes", asked, n)
+	}
+	// Detached disks, and disks of guests that are gone, can be deleted.
+	for _, args := range []string{`{"node":"pve2","volume":"local-lvm:vm-101-disk-1"}`, `{"node":"pve2","volume":"local-lvm:vm-999-disk-0"}`} {
+		if res := callOn(t, s, "proxmox_delete_volume", args); res.IsError {
+			t.Fatal(args, resultText(res))
+		}
+	}
+	// A guest whose config can't be read may still use the disk.
+	fail := func(*Obj, []string, proxmoxtest.Request) any { return proxmoxtest.Error(596, "no route to host") }
+	env.mock.On("GET", `^/nodes/pve2/qemu/101/(pending|config)$`, fail)
+	match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_volume", `{"node":"pve2","volume":"local-lvm:vm-101-disk-1"}`)), `couldn't check`)
+}
+
+func TestDeleteBackupRefusesOtherVolumes(t *testing.T) {
+	env := startEnv(t)
+	mockConfirmDetails(env)
+	asked := 0
+	s := connectAnswering(t, env.client, toolOptions("all"), func(string) *mcp.ElicitResult { asked++; return accept(true) })
+	for _, volid := range []string{"local-lvm:vm-100-disk-0", "local:iso/debian.iso", "local:100/vm-100-disk-0.qcow2"} {
+		match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_backup", `{"node":"pve1","volid":"`+volid+`"}`)), `not a backup.*proxmox_delete_volume`)
+	}
+	if n := len(env.mock.Writes()); asked != 0 || n != 0 {
+		t.Fatalf("asked %d times, %d writes", asked, n)
+	}
+	callOn(t, s, "proxmox_delete_backup", `{"node":"pve1","volid":"pbs:backup/vm/100/2026-01-01T02:00:00Z"}`)
+	if len(env.mock.Writes()) != 1 {
+		t.Fatal("a PBS backup wasn't deleted")
+	}
+}
+
+// Proxmox refuses to delete a protected VM, so it must not be stopped for nothing.
+func TestDeleteVMChecksBeforeStopping(t *testing.T) {
+	env := startEnv(t)
+	env.mock.Reply("GET", `^/nodes/pve1/qemu/100/pending$`, `[{"key":"protection","value":1},{"key":"scsi0","value":"local-lvm:vm-100-disk-0"}]`)
+	asked := 0
+	s := connectAnswering(t, env.client, toolOptions("all"), func(string) *mcp.ElicitResult { asked++; return accept(true) })
+	match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_vm", `{"vmid":100,"stop":true}`)), `protect`)
+	if n := len(env.mock.Writes()); asked != 0 || n != 0 {
+		t.Fatalf("asked %d times, %d writes", asked, n)
+	}
+	// When Proxmox refuses for another reason, say that the VM is off now.
+	env.mock.Reply("GET", `^/nodes/pve1/qemu/100/pending$`, `[{"key":"scsi0","value":"local-lvm:vm-100-disk-0"}]`)
+	env.mock.Reply("POST", `^/nodes/pve1/qemu/100/status/stop$`, env.mock.Upid("pve1", "qmstop", "100"))
+	env.mock.On("DELETE", `^/nodes/pve1/qemu/100$`, func(*Obj, []string, proxmoxtest.Request) any {
+		return proxmoxtest.Error(500, "unable to remove VM 100 - used in HA resources and purge parameter not set")
+	})
+	match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_vm", `{"vmid":100,"stop":true}`)), `(?s)stopped.*used in HA`)
 }

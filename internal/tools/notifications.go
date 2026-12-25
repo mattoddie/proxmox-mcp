@@ -282,6 +282,8 @@ func registerNotifications(c *Context) {
 			P("digest", digestArg),
 			P("extra", extraArg),
 		},
+		// Headers often carry a token. header and secret are what Proxmox calls them.
+		Secrets: []string{"headers", "header", "secrets", "secret"},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			t := a.Str("type")
 			mail := t == "sendmail" || t == "smtp"
