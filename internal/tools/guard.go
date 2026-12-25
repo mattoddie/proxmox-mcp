@@ -34,6 +34,9 @@ type guarded struct {
 	dryRun bool
 	// secrets are argument names to redact in the audit log (Def.Secrets).
 	secrets []string
+	// confirmation is what happened to the confirmation question: "asked", "declined", "user"
+	// (the user said yes), "argument" (confirm: true) or "" (nothing to confirm).
+	confirmation string
 }
 
 // dryRun runs a handler as a dry run: requests that change something are stopped and the first
@@ -111,7 +114,15 @@ func (l *auditLog) record(tool string, raw json.RawMessage, state *guarded, call
 	if p, _ := call.Intercepted(); p != nil {
 		entry.Set("previewed", js.O("method", p.Method, "path", p.Path))
 	}
-	if res != nil && res.IsError {
+	if state.confirmation == "user" || state.confirmation == "argument" {
+		entry.Set("confirmed_by", state.confirmation)
+	}
+	switch {
+	case state.confirmation == "asked":
+		entry.Set("outcome", "asked_user")
+	case state.confirmation == "declined":
+		entry.Set("outcome", "declined")
+	case res != nil && res.IsError:
 		msg := ""
 		if len(res.Content) > 0 {
 			if t, ok := res.Content[0].(*mcp.TextContent); ok {
@@ -119,7 +130,7 @@ func (l *auditLog) record(tool string, raw json.RawMessage, state *guarded, call
 			}
 		}
 		entry.Set("outcome", "error").Set("error", msg)
-	} else {
+	default:
 		entry.Set("outcome", "ok")
 	}
 	l.write(js.Stringify(entry, "") + "\n")

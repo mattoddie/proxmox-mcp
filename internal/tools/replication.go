@@ -345,6 +345,17 @@ func registerReplication(c *Context) {
 			P("force", Bool().Opt().D("Remove the job config immediately without any cleanup")),
 		},
 		Delete: true,
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			if a.Truthy("keep") || a.Truthy("force") {
+				return question{}, nil // the copy on the target stays
+			}
+			text := "Delete replication job " + quoted(a.Get("id")) + " and the replicated copy of the guest's disks on the target node?"
+			job, err := client.GetObj(ctx, "/cluster/replication/"+enc(a.Get("id")), nil)
+			if err == nil && job.Truthy("guest") && job.Truthy("target") {
+				text = "Delete replication job " + quoted(a.Get("id")) + " and the replicated copy of guest " + js.Str(job.Get("guest")) + "'s disks on node " + quoted(job.Get("target")) + "?"
+			}
+			return question{text + " The guest itself isn't changed. The copy can't be recovered, only replicated again from the guest.", job}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			if _, err := client.Delete(ctx, "/cluster/replication/"+enc(a.Get("id")), defined(js.O("keep", a.Get("keep"), "force", a.Get("force")))); err != nil {
 				return nil, err

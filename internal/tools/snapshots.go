@@ -333,6 +333,19 @@ func registerSnapshots(c *Context) {
 			P("start", Bool().Opt().D("Start the guest after the rollback (default false)")),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			g, err := guest(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.snapshotQuestion(ctx, g, a.Str("snapname"), func(snapshot string) string {
+				text := "Roll " + guestLabel(g) + " back to " + snapshot + "? Everything since then is lost, on its disks and in its configuration."
+				if g.Status == "running" {
+					text += " It's running now and will be stopped."
+				}
+				return text + cannotUndo
+			})
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := guest(ctx, a)
 			if err != nil {
@@ -377,6 +390,15 @@ func registerSnapshots(c *Context) {
 			P("snapname", snapshotsSnapnameArg),
 			P("force", Bool().Opt().D("Remove from the config even if removing disk snapshots fails")),
 			P("wait", waitArg),
+		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			g, err := guest(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			return c.snapshotQuestion(ctx, g, a.Str("snapname"), func(snapshot string) string {
+				return "Permanently delete " + snapshot + " of " + guestLabel(g) + "? The guest itself isn't changed, but it can't be rolled back to this point any more."
+			})
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			g, err := guest(ctx, a)

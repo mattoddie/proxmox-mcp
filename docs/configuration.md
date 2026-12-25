@@ -108,7 +108,8 @@ Each line is one call of a write, delete or exec tool, of `proxmox_api_request` 
 | `arguments` | The arguments, with passwords, keys and other secrets `<redacted>`. |
 | `requests` | The requests that change state that were actually sent: method, path and HTTP status (`null` if no response arrived). Reads aren't listed, and nothing from the responses is logged. |
 | `previewed` | For a dry run, the request that was previewed and not sent. |
-| `outcome` | `ok` or `error`. |
+| `outcome` | `ok`, `error`, `asked_user` when the tool asked you to confirm (your answer gets its own entry), or `declined` when you said no. |
+| `confirmed_by` | For a call that needed your confirmation, who agreed to it: `user` when you said yes through the client, or `argument` when the model passed `confirm: true` because the client can't ask. |
 | `error` | The error message, when `outcome` is `error`. |
 
 A file is opened for each line, so it's safe to rotate it or delete it: the next line creates it again. In Docker, mount a writable directory and point `PROXMOX_AUDIT_LOG` at a file in it (the image runs as UID 65532). If a line can't be written, the server logs one warning and carries on.

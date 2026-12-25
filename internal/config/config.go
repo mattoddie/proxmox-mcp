@@ -63,6 +63,9 @@ type Tools struct {
 	// AuditLog is where calls of tools that change things are logged (PROXMOX_AUDIT_LOG): a file
 	// path, AuditLogStderr, or "" for no log.
 	AuditLog string
+	// StatelessHTTP is set for the http transport, which serves each request on its own:
+	// clients on protocol versions before 2026-07-28 can't be asked to confirm there.
+	StatelessHTTP bool
 }
 
 // AuditLogStderr is the PROXMOX_AUDIT_LOG value that writes the audit log to standard error.
@@ -513,7 +516,7 @@ func Load(env Env) (*Config, error) {
 			TaskTimeoutMs:   taskTimeoutMs,
 			DefaultNode:     defaultNode,
 		},
-		Tools:     Tools{AllowWrites: allowWrites, AllowDeletes: allowDeletes, AllowExec: allowExec, AllowSecrets: allowSecrets, Toolsets: toolsets, DenyTools: denyTools, AuditLog: auditLog},
+		Tools:     Tools{AllowWrites: allowWrites, AllowDeletes: allowDeletes, AllowExec: allowExec, AllowSecrets: allowSecrets, Toolsets: toolsets, DenyTools: denyTools, AuditLog: auditLog, StatelessHTTP: transport == "http"},
 		Transport: transport,
 		HTTP: HTTP{
 			Host:                 host,

@@ -1251,7 +1251,7 @@ Copy a VM or template to a new VM. Templates get a fast linked clone by default 
 
 🟠 write · destructive
 
-Change a VM's settings; only the given fields change. Common fields are typed; for disks, NICs and devices use `extra` with Proxmox keys, e.g. {scsi1: "local-lvm:20,ssd=1"} (adds a new 20 GiB disk), {net1: "virtio,bridge=vmbr1"}, {hostpci0: "0000:01:00.0"}. On a running VM, changes that can't be hot-plugged (e.g. CPU type, memory without hotplug) become pending until the next reboot; the result lists them. `delete` removes keys (deleting a disk key only detaches it to unusedN, but deleting an unusedN key destroys that volume and needs delete permission; proxmox_unlink_vm_disk is the explicit way to destroy disks). `revert` drops pending changes. Use proxmox_resize_vm_disk to grow disks.
+Change a VM's settings; only the given fields change. Common fields are typed; for disks, NICs and devices use `extra` with Proxmox keys, e.g. {scsi1: "local-lvm:20,ssd=1"} (adds a new 20 GiB disk), {net1: "virtio,bridge=vmbr1"}, {hostpci0: "0000:01:00.0"}. On a running VM, changes that can't be hot-plugged (e.g. CPU type, memory without hotplug) become pending until the next reboot; the result lists them. `delete` removes keys (deleting a disk key only detaches it to unusedN, but deleting an unusedN key destroys that volume and needs delete permission; proxmox_unlink_vm_disk is the explicit way to destroy disks). `revert` drops pending changes. Use proxmox_resize_vm_disk to grow disks. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1296,6 +1296,7 @@ Change a VM's settings; only the given fields change. Common fields are typed; f
 | `extra` | object |  | Additional raw Proxmox API parameters (advanced; names as in the Proxmox API viewer) for options the typed arguments don't cover. Parameters the tool sets from its typed arguments can't be repeated here. |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_resize_vm_disk
 
@@ -1340,7 +1341,7 @@ Move a VM disk to another storage (works live on running VMs) or reassign it to 
 
 🔴 delete · destructive
 
-Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. An unusedN entry's volume is always permanently deleted, even without destroy.
+Remove disks from a VM. Without destroy, disks are detached and kept as unusedN entries (data intact, re-attachable via proxmox_update_vm_config). With destroy=true the volumes are permanently deleted. An unusedN entry's volume is always permanently deleted, even without destroy. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1349,6 +1350,7 @@ Remove disks from a VM. Without destroy, disks are detached and kept as unusedN 
 | `disks` | string[] | yes | Disk keys to remove, e.g. ["scsi1", "unused0"] |
 | `destroy` | boolean |  | Permanently delete the disk images (default false: detach to unusedN) |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_migrate_vm
 
@@ -1390,7 +1392,7 @@ Turn a stopped VM into a template (irreversible: templates can't be started, onl
 
 🔴 delete · destructive
 
-Permanently destroy a VM and all its disks. Refuses a running VM unless stop=true (hard-stops it first). purge=true also removes it from backup/replication jobs and HA; destroy_unreferenced_disks=true also deletes orphaned disks carrying its VMID.
+Permanently destroy a VM and all its disks. Refuses a running VM unless stop=true (hard-stops it first). purge=true also removes it from backup/replication jobs and HA; destroy_unreferenced_disks=true also deletes orphaned disks carrying its VMID. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1402,6 +1404,7 @@ Permanently destroy a VM and all its disks. Refuses a running VM unless stop=tru
 | `skiplock` | boolean |  | Ignore a config lock (root@pam only; use with care) |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_regenerate_vm_cloudinit
 
@@ -1641,7 +1644,7 @@ Clone an LXC container or container template to a new VMID (default: next free I
 
 🟠 write · destructive
 
-Change an LXC container's configuration; only the given fields change. `nets` and `mount_points` are keyed by netN/mpN and merged with the existing entry (e.g. {"net0": {"ip": "10.0.0.5/24", "gw": "10.0.0.1"}} keeps the bridge and MAC); `features` is merged too. New mount points with storage+size_gb are allocated. Memory, swap, cores and network changes usually apply live; others become pending until a reboot (see pending_changes in the result). Use delete to remove keys (removing an mpN volume keeps it as unusedN; deleting an unusedN key destroys the volume and needs delete permission), revert to discard pending changes, extra for anything else. To grow a disk use proxmox_resize_container_disk.
+Change an LXC container's configuration; only the given fields change. `nets` and `mount_points` are keyed by netN/mpN and merged with the existing entry (e.g. {"net0": {"ip": "10.0.0.5/24", "gw": "10.0.0.1"}} keeps the bridge and MAC); `features` is merged too. New mount points with storage+size_gb are allocated. Memory, swap, cores and network changes usually apply live; others become pending until a reboot (see pending_changes in the result). Use delete to remove keys (removing an mpN volume keeps it as unusedN; deleting an unusedN key destroys the volume and needs delete permission), revert to discard pending changes, extra for anything else. To grow a disk use proxmox_resize_container_disk. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1669,6 +1672,7 @@ Change an LXC container's configuration; only the given fields change. `nets` an
 | `digest` | string |  | Only apply the change if the current config digest matches (optimistic locking; from the matching get tool) |
 | `extra` | object |  | Additional raw Proxmox API parameters (advanced; names as in the Proxmox API viewer) for options the typed arguments don't cover. Parameters the tool sets from its typed arguments can't be repeated here. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_resize_container_disk
 
@@ -1741,7 +1745,7 @@ Turn a stopped LXC container into a template for proxmox_clone_container. This c
 
 🔴 delete · destructive
 
-Permanently destroy an LXC container and all its volumes. It must be stopped unless force=true. purge also removes it from backup jobs, replication and HA. Cannot be undone; consider a backup first.
+Permanently destroy an LXC container and all its volumes. It must be stopped unless force=true. purge also removes it from backup jobs, replication and HA. Cannot be undone; consider a backup first. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -1752,6 +1756,7 @@ Permanently destroy an LXC container and all its volumes. It must be stopped unl
 | `force` | boolean |  | Destroy even if running |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ## agent
 
@@ -2020,7 +2025,7 @@ Take a snapshot of a VM or container (type detected from the VMID), e.g. before 
 
 🟠 write · destructive
 
-Roll a VM or container back to a snapshot. Destructive: all changes since the snapshot (disk contents and config) are lost, and a running guest is stopped. start=true starts the guest afterwards; VM snapshots that include RAM resume automatically. Newer snapshots are kept, except that on ZFS storage only the most recent snapshot can be rolled back to (delete newer ones first with proxmox_delete_snapshot).
+Roll a VM or container back to a snapshot. Destructive: all changes since the snapshot (disk contents and config) are lost, and a running guest is stopped. start=true starts the guest afterwards; VM snapshots that include RAM resume automatically. Newer snapshots are kept, except that on ZFS storage only the most recent snapshot can be rolled back to (delete newer ones first with proxmox_delete_snapshot). Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2030,6 +2035,7 @@ Roll a VM or container back to a snapshot. Destructive: all changes since the sn
 | `start` | boolean |  | Start the guest after the rollback (default false) |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_update_snapshot
 
@@ -2049,7 +2055,7 @@ Change the description of a VM or container snapshot. The snapshot's contents ca
 
 🔴 delete · destructive
 
-Delete a snapshot of a VM or container, merging its data so the guest's current state is unaffected (other snapshots are kept). force=true removes it from the config even if deleting the disk snapshots fails (may leave orphaned storage snapshots).
+Delete a snapshot of a VM or container, merging its data so the guest's current state is unaffected (other snapshots are kept). force=true removes it from the config even if deleting the disk snapshots fails (may leave orphaned storage snapshots). Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2059,6 +2065,7 @@ Delete a snapshot of a VM or container, merging its data so the guest's current 
 | `force` | boolean |  | Remove from the config even if removing disk snapshots fails |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ## storage
 
@@ -2242,7 +2249,7 @@ Set a volume's notes or protection flag. Protection (backups only) prevents prun
 
 🔴 delete · destructive
 
-Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks still referenced by a guest config can't be deleted; detach them first. Protected backups must be unprotected with proxmox_update_volume.
+Permanently delete a volume (ISO, template, backup or disk image) from storage. Disks still referenced by a guest config can't be deleted; detach them first. Protected backups must be unprotected with proxmox_update_volume. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2251,6 +2258,7 @@ Permanently delete a volume (ISO, template, backup or disk image) from storage. 
 | `storage` | string |  | Storage ID; taken from the volume ID's prefix when omitted |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_allocate_disk
 
@@ -2442,7 +2450,7 @@ List the directory storages Proxmox manages on a node's disks (filesystems mount
 
 🟠 write · destructive
 
-Create local storage on unused disks of a node: a ZFS pool (one or more devices with a RAID level), an LVM volume group, an LVM thin pool, or a formatted directory mounted at /mnt/pve/<name>. ALL DATA ON THE DEVICES IS LOST. Find free disks with proxmox_list_disks type=unused. With add_storage the matching storage definition is added too.
+Create local storage on unused disks of a node: a ZFS pool (one or more devices with a RAID level), an LVM volume group, an LVM thin pool, or a formatted directory mounted at /mnt/pve/<name>. ALL DATA ON THE DEVICES IS LOST. Find free disks with proxmox_list_disks type=unused. With add_storage the matching storage definition is added too. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2458,12 +2466,13 @@ Create local storage on unused disks of a node: a ZFS pool (one or more devices 
 | `filesystem` | `"ext4"` \| `"xfs"` |  | directory: filesystem (default ext4) |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_delete_disk_storage
 
 🔴 delete · destructive
 
-Destroy a node-local ZFS pool, LVM volume group, LVM thin pool or managed directory mount. ALL DATA ON IT IS LOST. cleanup_config also removes/updates the storage definition; cleanup_disks wipes the disks for reuse.
+Destroy a node-local ZFS pool, LVM volume group, LVM thin pool or managed directory mount. ALL DATA ON IT IS LOST. cleanup_config also removes/updates the storage definition; cleanup_disks wipes the disks for reuse. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2475,12 +2484,13 @@ Destroy a node-local ZFS pool, LVM volume group, LVM thin pool or managed direct
 | `cleanup_disks` | boolean |  | Also wipe the underlying disks |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_init_disk_gpt
 
 🔴 delete · destructive
 
-Write a new, empty GPT partition table to a disk so it can be used (e.g. for Ceph or manual partitioning). Existing partitions are lost.
+Write a new, empty GPT partition table to a disk so it can be used (e.g. for Ceph or manual partitioning). Existing partitions are lost. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2489,12 +2499,13 @@ Write a new, empty GPT partition table to a disk so it can be used (e.g. for Cep
 | `uuid` | string |  | UUID for the GPT table |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_wipe_disk
 
 🔴 delete · destructive
 
-Wipe a disk or partition (filesystem/LVM/ZFS signatures and the start of the device) so it shows as unused. All data on it is lost. Refuses disks that are in use.
+Wipe a disk or partition (filesystem/LVM/ZFS signatures and the start of the device) so it shows as unused. All data on it is lost. Refuses disks that are in use. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2502,6 +2513,7 @@ Wipe a disk or partition (filesystem/LVM/ZFS signatures and the start of the dev
 | `disk` | string | yes | Block device path, e.g. "/dev/sdb" (see proxmox_list_disks) |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ## backup
 
@@ -2670,7 +2682,7 @@ Show the guest configuration stored inside a backup archive (cores, memory, disk
 
 🟠 write · destructive
 
-Restore a VM or container backup (type detected from the archive) to a new VMID, or over an existing guest with force=true. Overwriting destroys the existing guest's disks and config, needs delete permission, and the guest must be stopped. Use unique=true when restoring a copy alongside the original (new MAC addresses). The target node defaults to the node holding the backup's storage; restoring from local storage only works on that node. Find a free VMID with proxmox_get_next_vmid.
+Restore a VM or container backup (type detected from the archive) to a new VMID, or over an existing guest with force=true. Overwriting destroys the existing guest's disks and config, needs delete permission, and the guest must be stopped. Use unique=true when restoring a copy alongside the original (new MAC addresses). The target node defaults to the node holding the backup's storage; restoring from local storage only works on that node. Find a free VMID with proxmox_get_next_vmid. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2689,6 +2701,7 @@ Restore a VM or container backup (type detected from the archive) to a new VMID,
 | `extra` | object |  | Additional raw Proxmox API parameters (advanced; names as in the Proxmox API viewer) for options the typed arguments don't cover. Parameters the tool sets from its typed arguments can't be repeated here. |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_update_backup
 
@@ -2708,7 +2721,7 @@ Change a backup's notes or protection flag. Protected backups are never pruned a
 
 🔴 delete · destructive
 
-Permanently delete a backup archive. Protected backups must be unprotected first (proxmox_update_backup). Cannot be undone.
+Permanently delete a backup archive. Protected backups must be unprotected first (proxmox_update_backup). Cannot be undone. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2716,6 +2729,7 @@ Permanently delete a backup archive. Protected backups must be unprotected first
 | `node` | string |  | Node to access the storage from. Needed for node-local storages present on several nodes (use the node shown by proxmox_list_backups); looked up automatically otherwise |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_preview_backup_prune
 
@@ -2735,7 +2749,7 @@ Dry run of pruning a backup storage: shows which backups the retention rules (th
 
 🔴 delete · destructive
 
-Delete the backups on a storage that the retention rules don't keep (the storage's prune-backups, or `retention`). Permanent; check first with proxmox_preview_backup_prune using the same arguments. Protected backups and archives with non-standard names are never removed.
+Delete the backups on a storage that the retention rules don't keep (the storage's prune-backups, or `retention`). Permanent; check first with proxmox_preview_backup_prune using the same arguments. Protected backups and archives with non-standard names are never removed. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -2746,6 +2760,7 @@ Delete the backups on a storage that the retention rules don't keep (the storage
 | `retention` | object |  | Retention to apply instead of the storage's configured prune-backups, e.g. {keep_last: 3} |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_get_vzdump_defaults
 
@@ -4481,7 +4496,7 @@ Mark an OSD in or out of data placement, or start a (deep) scrub. Marking out st
 
 🟠 write · destructive
 
-Create a Ceph OSD on an unused disk of a node. DESTROYS ALL DATA on the disk (and on db_dev/wal_dev partitions it uses). List candidate disks with the node disk tools first.
+Create a Ceph OSD on an unused disk of a node. DESTROYS ALL DATA on the disk (and on db_dev/wal_dev partitions it uses). List candidate disks with the node disk tools first. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4497,12 +4512,13 @@ Create a Ceph OSD on an unused disk of a node. DESTROYS ALL DATA on the disk (an
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `extra` | object |  | Additional raw Proxmox API parameters (advanced; names as in the Proxmox API viewer) for options the typed arguments don't cover. Parameters the tool sets from its typed arguments can't be repeated here. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_delete_ceph_osd
 
 🔴 delete · destructive
 
-Destroy an OSD and remove it from the cluster. The OSD must be out and stopped first (proxmox_control_ceph_osd action=out, then proxmox_control_ceph_service action=stop service=osd.<id>) and data rebalanced; check with proxmox_check_ceph_safety. cleanup=true also wipes the disk.
+Destroy an OSD and remove it from the cluster. The OSD must be out and stopped first (proxmox_control_ceph_osd action=out, then proxmox_control_ceph_service action=stop service=osd.<id>) and data rebalanced; check with proxmox_check_ceph_safety. cleanup=true also wipes the disk. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4511,6 +4527,7 @@ Destroy an OSD and remove it from the cluster. The OSD must be out and stopped f
 | `cleanup` | boolean |  | Also zap the logical volumes and wipe the disk |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_create_ceph_pool
 
@@ -4564,7 +4581,7 @@ Change a pool's size/min_size, PG count, autoscaler, application or CRUSH rule. 
 
 🔴 delete · destructive
 
-Destroy a Ceph pool and ALL data in it. Refused while in use unless force=true. Optionally removes the Proxmox storage entries for it.
+Destroy a Ceph pool and ALL data in it. Refused while in use unless force=true. Optionally removes the Proxmox storage entries for it. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4575,6 +4592,7 @@ Destroy a Ceph pool and ALL data in it. Refused while in use unless force=true. 
 | `node` | string |  | Node to query through (any node with Ceph installed; default PROXMOX_NODE or the first online node). Results are cluster-wide. |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_create_ceph_service
 
@@ -4625,7 +4643,7 @@ Create a CephFS file system (with its data and metadata pools). Needs at least o
 
 🔴 delete · destructive
 
-Destroy a CephFS file system. Refused while an enabled Proxmox cephfs storage uses it. remove_pools=true also deletes its pools and ALL data.
+Destroy a CephFS file system. Refused while an enabled Proxmox cephfs storage uses it. remove_pools=true also deletes its pools and ALL data. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4635,6 +4653,7 @@ Destroy a CephFS file system. Refused while an enabled Proxmox cephfs storage us
 | `remove_storages` | boolean |  | Also remove the Proxmox storage entries for it |
 | `wait` | boolean |  | Wait for the Proxmox task to finish and return its result and log (default true, up to PROXMOX_TASK_TIMEOUT_MS). With false the task ID (UPID) is returned immediately; follow it with proxmox_get_task. |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_set_ceph_flags
 
@@ -4839,7 +4858,7 @@ Create a replication job for a guest (pass `guest` and `target`; the job number 
 
 🔴 delete · destructive
 
-Mark a replication job for removal. The job then removes its replication snapshots (and, unless keep is set, the replicated volumes on the target) and deletes itself on its next run. force removes only the config entry without cleanup.
+Mark a replication job for removal. The job then removes its replication snapshots (and, unless keep is set, the replicated volumes on the target) and deletes itself on its next run. force removes only the config entry without cleanup. Asks the user to confirm before destroying data (or needs confirm: true when the client can't ask).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -4847,6 +4866,7 @@ Mark a replication job for removal. The job then removes its replication snapsho
 | `keep` | boolean |  | Keep the replicated data on the target node |
 | `force` | boolean |  | Remove the job config immediately without any cleanup |
 | `dry_run` | boolean |  | Preview the request (and changed keys) without sending it |
+| `confirm` | boolean |  | Only for clients that can't ask the user themselves: must be true. Set it only once the user has agreed to this exact change |
 
 ### proxmox_run_replication_job
 

@@ -77,6 +77,7 @@ The full guide is in [docs/development.md](docs/development.md#adding-a-tool). T
 
 - Put the tool in the right toolset file under `internal/tools/`, using `c.Define()`.
 - Mark its access level correctly: `Write: true` for anything that changes state, `Delete: true` for anything that deletes guests, data or configuration, and `Exec: true` for anything that runs commands or reads or writes files inside guests. Set `Destructive` for writes that stop, restart, migrate, roll back or reconfigure. **This gating is the project's main safety feature, so reviewers check it carefully.**
+- Give any tool that destroys data (guests, disks, snapshots, backups) a `Confirm` question, so the user is asked first.
 - Address guests by VMID and resolve the node automatically. Offer `wait` for anything that starts a Proxmox task.
 - Updates change only the fields passed. Offer `delete`, `digest` and `extra` where they apply.
 - Return compact summaries, offer `raw: true`, and redact secrets.

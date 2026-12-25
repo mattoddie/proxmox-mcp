@@ -31,8 +31,16 @@ func toolOptions(level string) config.Tools {
 	return t
 }
 
-// connect starts a server with the given options and returns a connected client session.
+// connect starts a server with the given options and returns a connected client session, whose
+// user says yes to every confirmation question.
 func connect(t testing.TB, client *proxmox.Client, opts config.Tools) *mcp.ClientSession {
+	t.Helper()
+	return connectAnswering(t, client, opts, func(string) *mcp.ElicitResult { return accept(true) })
+}
+
+// connectAnswering is connect with a client that answers each question with answer (nil: a
+// client that can't ask).
+func connectAnswering(t testing.TB, client *proxmox.Client, opts config.Tools, answer func(question string) *mcp.ElicitResult) *mcp.ClientSession {
 	t.Helper()
 	server := NewServer(client, opts, nil)
 	st, ct := mcp.NewInMemoryTransports()
@@ -41,12 +49,25 @@ func connect(t testing.TB, client *proxmox.Client, opts config.Tools) *mcp.Clien
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, clientOptions(answer)).Connect(ctx, ct, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close(); _ = ss.Close() })
 	return cs
+}
+
+func clientOptions(answer func(question string) *mcp.ElicitResult) *mcp.ClientOptions {
+	if answer == nil {
+		return nil
+	}
+	return &mcp.ClientOptions{ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+		return answer(req.Params.Message), nil
+	}}
+}
+
+func accept(confirm bool) *mcp.ElicitResult {
+	return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"confirm": confirm}}
 }
 
 type testEnv struct {

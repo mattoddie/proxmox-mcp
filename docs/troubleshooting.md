@@ -12,6 +12,7 @@ Start with the logs: `docker compose logs proxmox-mcp`. Configuration errors sto
 - [Tasks that fail or time out](#tasks-that-fail-or-time-out)
 - ["Not implemented" and other version errors](#not-implemented-and-other-version-errors)
 - [A change didn't take effect](#a-change-didnt-take-effect)
+- ["Needs the user's confirmation"](#needs-the-users-confirmation)
 - [Tools are missing](#tools-are-missing)
 - [Still stuck?](#still-stuck)
 
@@ -169,6 +170,10 @@ The path contained a tab, newline or other control character. Proxmox paths neve
 - **SDN changes** aren't live until they're applied. Ask the assistant to apply pending SDN changes.
 - **Firewall rules** only take effect if the firewall is enabled at the datacenter level and on the guest's NIC (`firewall=1`), as well as on the guest itself.
 - If Proxmox rejected the change, the tool result contains its message.
+
+## "Needs the user's confirmation"
+
+The call would destroy data, and your client can't show you the question: it doesn't support MCP elicitation, or it connects over HTTP with a protocol version before 2026-07-28. The assistant should ask you itself, and call again with `confirm: true` once you agree. See [Confirming what destroys data](usage.md#confirming-what-destroys-data).
 
 ## Tools are missing
 

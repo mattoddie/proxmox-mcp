@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -362,6 +363,91 @@ type backupNodeGroup struct {
 }
 
 func backupJoin(ids []any) string { return js.Str(ids) }
+
+// restorePlan is what a restore will do, once its arguments have been checked.
+type restorePlan struct {
+	params *Obj
+	typ    string // "qemu" or "lxc"
+	vmid   float64
+	// overwrites is the existing guest the restore destroys, or nil.
+	overwrites *proxmox.GuestRef
+}
+
+// planRestore checks the arguments of proxmox_restore_backup and builds the request.
+func (c *Context) planRestore(ctx context.Context, a *Obj) (restorePlan, error) {
+	var r restorePlan
+	if err := backupCheckHookParams(c, a.Get("extra")); err != nil {
+		return r, err
+	}
+	typ := backupGuestType(a.Get("volid"))
+	if a.Truthy("type") {
+		typ = js.Str(pick(a.Get("type") == "vm", "qemu", "lxc"))
+	}
+	if typ == "" {
+		return r, proxmox.Errorf("Can't tell whether %s is a VM or container backup; pass type", js.Str(a.Get("volid")))
+	}
+	common := js.O("vmid", a.Get("vmid"), "storage", a.Get("storage"), "force", a.Get("force"), "unique", a.Get("unique"), "start", a.Get("start"), "pool", a.Get("pool"), "bwlimit", a.Get("bwlimit"))
+	// Built (and `extra` checked) before the checks below, so they see exactly what is sent: `extra` can't swap
+	// in another vmid or add force/archive behind the overwrite check.
+	var params *Obj
+	var err error
+	if typ == "qemu" {
+		params, err = definedExtra(js.Spread(common, js.O("archive", a.Get("volid"), "live-restore", a.Get("live_restore"))), a.Get("extra"), backupRestoreReserved...)
+	} else {
+		params, err = definedExtra(js.Spread(common, js.O("ostemplate", a.Get("volid"), "restore", true, "unprivileged", a.Get("unprivileged"))), a.Get("extra"), backupRestoreReserved...)
+	}
+	if err != nil {
+		return r, err
+	}
+	if a.Truthy("live_restore") && typ != "qemu" {
+		return r, proxmox.Errorf("live_restore only applies to VM backups")
+	}
+	if a.Defined("unprivileged") && typ != "lxc" {
+		return r, proxmox.Errorf("unprivileged only applies to container backups")
+	}
+	vmid := params.Num("vmid")
+	force := params.Truthy("force")
+	r.params, r.typ, r.vmid = params, typ, vmid
+	resources, err := c.Client.GetList(ctx, "/cluster/resources", js.O("type", "vm"))
+	if err != nil {
+		return r, err
+	}
+	var existing *Obj
+	for _, guest := range resources {
+		if guest.Num("vmid") == vmid {
+			existing = guest
+			break
+		}
+	}
+	kind := func(t any) string {
+		if t == "qemu" {
+			return "VM"
+		}
+		return "container"
+	}
+	if existing != nil && !force {
+		return r, proxmox.Errorf("VMID %s is in use by %s \"%s\" on %s; pick a free VMID (proxmox_get_next_vmid) or pass force=true to overwrite it",
+			js.NumStr(vmid), kind(existing.Get("type")), js.Str(or(existing.Get("name"), "")), js.Str(existing.Get("node")))
+	}
+	if existing == nil {
+		// Nothing was found to overwrite, so Proxmox must refuse if there is a guest after all:
+		// one created since, or one the token can't see.
+		params.Delete("force")
+	}
+	if force && existing != nil {
+		if !c.AllowDeletes {
+			return r, proxmox.Errorf("Overwriting an existing guest destroys it and needs delete permission (PROXMOX_ALLOW_DELETES); restore to a new VMID instead")
+		}
+		if existing.Get("type") != typ {
+			return r, proxmox.Errorf("VMID %s is a %s but the backup is a %s", js.NumStr(vmid), kind(existing.Get("type")), kind(typ))
+		}
+		if existing.Get("status") == "running" {
+			return r, proxmox.Errorf("Guest %s is running; stop it before restoring over it", js.NumStr(vmid))
+		}
+		r.overwrites = &proxmox.GuestRef{VMID: vmid, Node: js.Str(existing.Get("node")), Type: typ, Name: existing.Get("name"), Status: existing.Get("status")}
+	}
+	return r, nil
+}
 
 func registerBackup(c *Context) {
 	client := c.Client
@@ -1064,76 +1150,29 @@ func registerBackup(c *Context) {
 			P("extra", extraArg),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			r, err := c.planRestore(ctx, a)
+			if err != nil {
+				return question{}, err
+			}
+			if r.overwrites == nil {
+				return question{}, nil
+			}
+			g := *r.overwrites
+			config := c.guestConfig(ctx, g)
+			return question{"Restore the backup " + quoted(a.Get("volid")) + " over " + guestLabel(g) + "? This destroys the current guest" + andItsDisks(config) + "." + cannotUndo, config}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
-			if err := backupCheckHookParams(c, a.Get("extra")); err != nil {
-				return nil, err
-			}
-			typ := backupGuestType(a.Get("volid"))
-			if a.Truthy("type") {
-				typ = js.Str(pick(a.Get("type") == "vm", "qemu", "lxc"))
-			}
-			if typ == "" {
-				return nil, proxmox.Errorf("Can't tell whether %s is a VM or container backup; pass type", js.Str(a.Get("volid")))
-			}
-			common := js.O("vmid", a.Get("vmid"), "storage", a.Get("storage"), "force", a.Get("force"), "unique", a.Get("unique"), "start", a.Get("start"), "pool", a.Get("pool"), "bwlimit", a.Get("bwlimit"))
-			// Built (and `extra` checked) before the checks below, so they see exactly what is sent: `extra` can't swap
-			// in another vmid or add force/archive behind the overwrite check.
-			var params *Obj
-			var err error
-			if typ == "qemu" {
-				params, err = definedExtra(js.Spread(common, js.O("archive", a.Get("volid"), "live-restore", a.Get("live_restore"))), a.Get("extra"), backupRestoreReserved...)
-			} else {
-				params, err = definedExtra(js.Spread(common, js.O("ostemplate", a.Get("volid"), "restore", true, "unprivileged", a.Get("unprivileged"))), a.Get("extra"), backupRestoreReserved...)
-			}
+			r, err := c.planRestore(ctx, a)
 			if err != nil {
 				return nil, err
-			}
-			if a.Truthy("live_restore") && typ != "qemu" {
-				return nil, proxmox.Errorf("live_restore only applies to VM backups")
-			}
-			if a.Defined("unprivileged") && typ != "lxc" {
-				return nil, proxmox.Errorf("unprivileged only applies to container backups")
-			}
-			vmid := params.Num("vmid")
-			force := params.Truthy("force")
-			resources, err := client.GetList(ctx, "/cluster/resources", js.O("type", "vm"))
-			if err != nil {
-				return nil, err
-			}
-			var existing *Obj
-			for _, r := range resources {
-				if r.Num("vmid") == vmid {
-					existing = r
-					break
-				}
-			}
-			kind := func(t any) string {
-				if t == "qemu" {
-					return "VM"
-				}
-				return "container"
-			}
-			if existing != nil && !force {
-				return nil, proxmox.Errorf("VMID %s is in use by %s \"%s\" on %s; pick a free VMID (proxmox_get_next_vmid) or pass force=true to overwrite it",
-					js.NumStr(vmid), kind(existing.Get("type")), js.Str(or(existing.Get("name"), "")), js.Str(existing.Get("node")))
-			}
-			if force && existing != nil {
-				if !c.AllowDeletes {
-					return nil, proxmox.Errorf("Overwriting an existing guest destroys it and needs delete permission (PROXMOX_ALLOW_DELETES); restore to a new VMID instead")
-				}
-				if existing.Get("type") != typ {
-					return nil, proxmox.Errorf("VMID %s is a %s but the backup is a %s", js.NumStr(vmid), kind(existing.Get("type")), kind(typ))
-				}
-				if existing.Get("status") == "running" {
-					return nil, proxmox.Errorf("Guest %s is running; stop it before restoring over it", js.NumStr(vmid))
-				}
 			}
 			var node string
 			switch {
 			case a.Present("node"):
 				node = a.Str("node")
-			case force && existing != nil:
-				node = js.Str(existing.Get("node"))
+			case r.overwrites != nil:
+				node = r.overwrites.Node
 			default:
 				storage, err := backupStorageOf(a.Str("volid"))
 				if err != nil {
@@ -1143,11 +1182,11 @@ func registerBackup(c *Context) {
 					return nil, err
 				}
 			}
-			upid, err := client.Post(ctx, "/nodes/"+enc(node)+"/"+typ, params)
+			upid, err := client.Post(ctx, "/nodes/"+enc(node)+"/"+r.typ, r.params)
 			if err != nil {
 				return nil, err
 			}
-			return runTask(ctx, client, upid, a.Get("wait"), js.O("vmid", vmid, "node", node, "type", pick(typ == "qemu", "vm", "container"), "volid", a.Get("volid")))
+			return runTask(ctx, client, upid, a.Get("wait"), js.O("vmid", r.vmid, "node", node, "type", pick(r.typ == "qemu", "vm", "container"), "volid", a.Get("volid")))
 		},
 	})
 
@@ -1189,6 +1228,17 @@ func registerBackup(c *Context) {
 		Description: "Permanently delete a backup archive. Protected backups must be unprotected first (proxmox_update_backup). Cannot be undone.",
 		Delete:      true,
 		Input:       []Prop{P("volid", backupVolidArg), P("node", backupNodeArg), P("wait", waitArg)},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			storage, err := backupStorageOf(a.Str("volid"))
+			if err != nil {
+				return question{}, err
+			}
+			node, err := backupNodeForStorage(ctx, client, storage, a.Str("node"))
+			if err != nil {
+				return question{}, err
+			}
+			return c.deleteVolumeQuestion(ctx, "backup", node, storage, a.Get("volid")), nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			storage, err := backupStorageOf(a.Str("volid"))
 			if err != nil {
@@ -1273,6 +1323,31 @@ func registerBackup(c *Context) {
 		Description: "Delete the backups on a storage that the retention rules don't keep (the storage's prune-backups, or `retention`). Permanent; check first with proxmox_preview_backup_prune using the same arguments. Protected backups and archives with non-standard names are never removed.",
 		Delete:      true,
 		Input:       append(append([]Prop{}, pruneInput...), P("wait", waitArg)),
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := backupNodeForStorage(ctx, client, a.Str("storage"), a.Str("node"))
+			if err != nil {
+				return question{}, err
+			}
+			list, err := client.GetList(ctx, "/nodes/"+enc(node)+"/storage/"+enc(a.Get("storage"))+"/prunebackups", pruneParams(a))
+			if err != nil {
+				return question{}, err
+			}
+			doomed := []string{}
+			for _, b := range list {
+				if b.Get("mark") == "remove" {
+					doomed = append(doomed, js.Str(b.Get("volid")))
+				}
+			}
+			if len(doomed) == 0 {
+				return question{}, nil
+			}
+			sort.Strings(doomed)
+			names := make([]string, len(doomed))
+			for i, volid := range doomed {
+				names[i] = quoted(volid)
+			}
+			return question{fmt.Sprintf("Permanently delete %d of the %s on storage %s: %s?", len(doomed), plural(len(list), "backup"), quoted(a.Get("storage")), listed(names)) + cannotUndo, doomed}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := backupNodeForStorage(ctx, client, a.Str("storage"), a.Str("node"))
 			if err != nil {

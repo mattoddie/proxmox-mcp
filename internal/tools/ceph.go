@@ -395,6 +395,20 @@ var (
 	cephUnitRe       = regexp.MustCompile(`^ceph-(mon|mgr|mds|osd)@(.+?)(\.service)?$`)
 )
 
+// createOSDParams builds the request of proxmox_create_ceph_osd.
+func createOSDParams(a *Obj) (*Obj, error) {
+	return definedExtra(js.O(
+		"dev", a.Get("dev"),
+		"crush-device-class", a.Get("device_class"),
+		"db_dev", a.Get("db_dev"),
+		"db_dev_size", a.Get("db_dev_size"),
+		"wal_dev", a.Get("wal_dev"),
+		"wal_dev_size", a.Get("wal_dev_size"),
+		"encrypted", a.Get("encrypted"),
+		"osds-per-device", a.Get("osds_per_device"),
+	), a.Get("extra"))
+}
+
 func registerCeph(c *Context) {
 	client := c.Client
 
@@ -877,17 +891,26 @@ func registerCeph(c *Context) {
 			P("wait", waitArg),
 			P("extra", extraArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			if _, err := createOSDParams(a); err != nil {
+				return question{}, err
+			}
+			node := a.Str("node")
+			text, record := c.describeDevices(ctx, node, []string{a.Str("dev")})
+			text = "Create a Ceph OSD on node " + quoted(node) + "? ALL DATA is erased on " + text + "."
+			records := []any{record}
+			// Proxmox only adds a volume or partition to these: other OSDs can share them.
+			for _, extra := range []struct{ key, label string }{{"db_dev", "DB"}, {"wal_dev", "WAL"}} {
+				if a.Truthy(extra.key) {
+					dev, record := c.describeDevices(ctx, node, []string{a.Str(extra.key)})
+					text += " Its " + extra.label + " goes on " + dev + ", which keeps any Ceph volumes or partitions already on it."
+					records = append(records, record)
+				}
+			}
+			return question{text + cannotUndo, records}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
-			params, err := definedExtra(js.O(
-				"dev", a.Get("dev"),
-				"crush-device-class", a.Get("device_class"),
-				"db_dev", a.Get("db_dev"),
-				"db_dev_size", a.Get("db_dev_size"),
-				"wal_dev", a.Get("wal_dev"),
-				"wal_dev_size", a.Get("wal_dev_size"),
-				"encrypted", a.Get("encrypted"),
-				"osds-per-device", a.Get("osds_per_device"),
-			), a.Get("extra"))
+			params, err := createOSDParams(a)
 			if err != nil {
 				return nil, err
 			}
@@ -909,6 +932,17 @@ func registerCeph(c *Context) {
 			P("node", Str().Opt().D("Node hosting the OSD (looked up when omitted)")),
 			P("cleanup", Bool().Opt().D("Also zap the logical volumes and wipe the disk")),
 			P("wait", waitArg),
+		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			node, err := cephOsdHost(ctx, c, a.Num("osdid"), a.Str("node"))
+			if err != nil {
+				return question{}, err
+			}
+			text := "Destroy Ceph OSD " + js.Str(a.Get("osdid")) + " on node " + quoted(node) + " and remove it from the cluster?"
+			if a.Truthy("cleanup") {
+				text += " Its disk is wiped too."
+			}
+			return question{text + cannotUndo, nil}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := cephOsdHost(ctx, c, a.Num("osdid"), a.Str("node"))
@@ -1034,6 +1068,13 @@ func registerCeph(c *Context) {
 			P("node", cephNodeArg),
 			P("wait", waitArg),
 		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			text := "Destroy the Ceph pool " + quoted(a.Get("name")) + " and ALL DATA in it"
+			if a.Truthy("force") {
+				text += ", even if guest disks still use it"
+			}
+			return question{text + "?" + cannotUndo, nil}, nil
+		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := cephNode(ctx, c, a.Str("node"))
 			if err != nil {
@@ -1136,6 +1177,13 @@ func registerCeph(c *Context) {
 			P("remove_pools", Bool().Opt().D("Also remove the data and metadata pools")),
 			P("remove_storages", Bool().Opt().D("Also remove the Proxmox storage entries for it")),
 			P("wait", waitArg),
+		},
+		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			text := "Destroy the CephFS file system " + quoted(a.Get("name")) + "?"
+			if a.Truthy("remove_pools") {
+				text += " Its pools and ALL DATA in them are deleted too."
+			}
+			return question{text + cannotUndo, nil}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			upid, err := client.Delete(ctx, cephBase(a.Str("node"))+"/fs/"+enc(a.Get("name")), defined(js.O("remove-pools", a.Get("remove_pools"), "remove-storages", a.Get("remove_storages"))))
