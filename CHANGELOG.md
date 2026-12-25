@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-25
+
+A security patch release: the opt-in raw API tool can no longer delete an `unusedN` disk while deletes are off. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
+
 ### Changed
 
 - The website and docs moved to [mcp.mattoddie.dev/proxmox](https://mcp.mattoddie.dev/proxmox/), next to the other MCP servers. The old address, proxmox-mcp.mattoddie.dev, redirects there.
@@ -208,7 +212,8 @@ These changes align tool, argument and setting names with the other mattoddie MC
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.0...v0.7.1
