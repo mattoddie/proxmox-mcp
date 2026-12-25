@@ -17,12 +17,8 @@ import (
 
 const cannotUndo = " This can't be undone."
 
-// maxQuotedLen is how many characters of a name or volume ID a question shows, and
-// maxListed how many items of a list.
-const (
-	maxQuotedLen = 150
-	maxListed    = 10
-)
+// maxQuotedLen is how many characters of a name or volume ID a question shows.
+const maxQuotedLen = 150
 
 // quoted is v in quotes, with line breaks escaped and cut short: the model can set names, so
 // one must not pass for the question's own words or push the rest out of sight.
@@ -32,14 +28,6 @@ func quoted(v any) string {
 		s = string(r[:maxQuotedLen]) + "…"
 	}
 	return fmt.Sprintf("%q", s)
-}
-
-// listed joins the first few items: "a, b and 3 more".
-func listed(items []string) string {
-	if extra := len(items) - maxListed; extra > 0 {
-		return strings.Join(items[:maxListed], ", ") + fmt.Sprintf(" and %d more", extra)
-	}
-	return strings.Join(items, ", ")
 }
 
 // plural is "1 disk" or "2 disks".

@@ -1342,11 +1342,13 @@ func registerBackup(c *Context) {
 				return question{}, nil
 			}
 			sort.Strings(doomed)
+			// Every backup is named, however many; the warning comes first, so a long list
+			// can't push it out of sight.
 			names := make([]string, len(doomed))
 			for i, volid := range doomed {
 				names[i] = quoted(volid)
 			}
-			return question{fmt.Sprintf("Permanently delete %d of the %s on storage %s: %s?", len(doomed), plural(len(list), "backup"), quoted(a.Get("storage")), listed(names)) + cannotUndo, doomed}, nil
+			return question{fmt.Sprintf("Permanently delete %d of the %s on storage %s?%s To delete: %s.", len(doomed), plural(len(list), "backup"), quoted(a.Get("storage")), cannotUndo, strings.Join(names, ", ")), doomed}, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := backupNodeForStorage(ctx, client, a.Str("storage"), a.Str("node"))
