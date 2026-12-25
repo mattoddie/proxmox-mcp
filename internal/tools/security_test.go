@@ -249,6 +249,7 @@ func TestSecurityDeferredDeletes(t *testing.T) {
 	env.mock.Reply("GET", `^/cluster/replication$`, `[{"id":"100-0","type":"local","guest":100,"target":"pve2"}]`)
 	env.mock.Reply("GET", `^/access/domains/corp$`, `{"type":"ldap","sync-defaults-options":"scope=both,remove-vanished=acl;entry"}`)
 	env.mock.Reply("GET", `^/access/domains/old$`, `{"type":"ldap","sync-defaults-options":"scope=both,purge=1"}`)
+	env.mock.Reply("GET", `^/access/domains/full$`, `{"type":"ldap","sync-defaults-options":"scope=both,full=1"}`)
 	env.mock.Reply("GET", `^/access/domains/safe$`, `{"type":"ldap","sync-defaults-options":"scope=both"}`)
 	env.mock.Reply("GET", `^/cluster/jobs/realm-sync/`, `{"schedule":"daily"}`)
 	noDelete := connect(t, env.client, toolOptions("write"))
@@ -269,6 +270,15 @@ func TestSecurityDeferredDeletes(t *testing.T) {
 		{"proxmox_api_request", raw("POST", "/storage", `{"storage":"new","type":"dir","path":"/srv","prune-backups":"keep-last=1"}`)},
 		{"proxmox_save_realm", `{"realm":"corp","sync_defaults_options":"scope=both,remove-vanished=acl;entry"}`},
 		{"proxmox_save_realm", `{"realm":"corp","sync_defaults_options":"scope=both,purge=1"}`},
+		{"proxmox_save_realm", `{"realm":"corp","sync_defaults_options":"scope=both,full=1"}`},
+		{"proxmox_api_request", raw("PUT", "/access/domains/corp", `{"sync-defaults-options":"scope=both,full=1"}`)},
+		{"proxmox_sync_realm", `{"realm":"full"}`},
+		{"proxmox_save_realm_sync_job", `{"id":"j","create":true,"realm":"full","schedule":"daily"}`},
+		// An empty list isn't sent, so Proxmox goes by its default.
+		{"proxmox_api_request", raw("POST", "/access/domains/corp/sync", `{"remove-vanished":[]}`)},
+		{"proxmox_api_request", raw("POST", "/cluster/jobs/realm-sync/j", `{"realm":"corp","schedule":"daily","remove-vanished":[]}`)},
+		{"proxmox_api_request", raw("POST", "/nodes/pve1/vzdump", `{"vmid":"100","remove":[]}`)},
+		{"proxmox_api_request", raw("POST", "/cluster/backup", `{"vmid":"100","schedule":"daily","remove":[]}`)},
 		{"proxmox_save_realm", `{"realm":"new","create":true,"type":"ldap","sync_defaults_options":"remove-vanished=entry"}`},
 		{"proxmox_api_request", raw("PUT", "/access/domains/corp", `{"sync-defaults-options":"scope=both,remove-vanished=acl"}`)},
 		{"proxmox_save_realm_sync_job", `{"id":"j","create":true,"realm":"corp","schedule":"daily"}`},
@@ -311,6 +321,11 @@ func TestSecurityDeferredDeletes(t *testing.T) {
 			t.Errorf("%s %s: %s", tc.tool, tc.args, resultText(res))
 		}
 	}
+	// A token that may create the job but not read the realm is told how to go on.
+	env.mock.On("GET", `^/access/domains/hidden$`, func(*Obj, []string, proxmoxtest.Request) any {
+		return proxmoxtest.Error(403, "Permission check failed")
+	})
+	match(t, errorTextOf(t, callOn(t, noDelete, "proxmox_save_realm_sync_job", `{"id":"j","create":true,"realm":"hidden","schedule":"daily"}`)), `(?s)remove_vanished='none'.*Permission check failed`)
 	// And with delete access, so does the rest.
 	env.call(t, "proxmox_save_storage", `{"storage":"local","prune_backups":{"keep_last":3}}`)
 	eqStr(t, at(env.mock.LastWrite().Body, "prune-backups"), "keep-last=3")
@@ -337,6 +352,13 @@ func TestSecurityEmbeddedSecrets(t *testing.T) {
 		{"proxmox_api_request", `{"method":"POST","path":"/cluster/notifications/endpoints/webhook","params":{"name":"w","header":["name=Authorization,value=` + b64 + `"]}}`},
 		{"proxmox_api_request", `{"method":"POST","path":"/cluster/acme/plugins","params":{"id":"x","data":"` + b64 + `"}}`},
 		{"proxmox_api_request", `{"method":"PUT","path":"/api2/json/cluster/acme/plugins/x","params":{"data":"` + b64 + `"}}`},
+		{"proxmox_api_request", `{"method":"PUT","path":"/cluster/acme%2Fplugins/x","params":{"data":"` + b64 + `"}}`},
+		{"proxmox_api_request", `{"method":"POST","path":"cluster/acme/plugins","params":{"data":"` + b64 + `"}}`}, // refused, but logged
+		{"proxmox_api_request", `{"method":"POST","path":"/cluster/notifications/endpoints/webhook","params":{"name":"w","header":["value=` + b64 + `,name=Authorization"]}}`},
+		{"proxmox_api_request", `{"method":"POST","path":"/nodes/pve1/certificates/custom","params":{"certificates":"CERT","key":"s3krit"}}`},
+		{"proxmox_api_request", `{"method":"PUT","path":"/nodes/pve1/subscription","params":{"key":"s3krit"}}`},
+		{"proxmox_api_request", `{"method":"POST","path":"/cluster/sdn/dns","params":{"dns":"p","type":"powerdns","key":"s3krit"}}`},
+		{"proxmox_api_request", `{"method":"POST","path":"/access/tfa/a@pam","params":{"type":"totp","totp":"otpauth://totp/x?secret=s3krit"}}`},
 	} {
 		for _, args := range []string{strings.TrimSuffix(tc.args, "}") + `,"dry_run":true}`, tc.args} {
 			text := resultText(callOn(t, s, tc.tool, args))
@@ -356,4 +378,22 @@ func TestSecurityEmbeddedSecrets(t *testing.T) {
 	eqStr(t, at(entries[2], "arguments.tfa"), "type=yubico,id=43,key=<redacted>")
 	eqStr(t, at(entries[6], "arguments.options"), "pass=<redacted>,vers=3")
 	eqStr(t, at(entries[8], "arguments.params.target-endpoint"), "apitoken=<redacted>,host=192.0.2.1")
+}
+
+// Redaction leaves ordinary text and headers alone.
+func TestSecurityRedactionKeepsOrdinaryValues(t *testing.T) {
+	env := startEnv(t)
+	eqAt(t, proxmox.RedactSecrets(js.O("description", "key=rack 4, shelf 2")), "description", "key=rack 4, shelf 2")
+	eqAt(t, proxmox.RedactSecrets(js.O("comment", "see http://u:pw@192.0.2.1/")), "comment", "see http://u:<redacted>@192.0.2.1/")
+	eqAt(t, env.call(t, "proxmox_update_vm_config", `{"vmid":100,"description":"key=rack 4","dry_run":true}`), "changes.description.to", "key=rack 4")
+
+	env.mock.Reply("GET", `/endpoints/webhook/w$`, `{"name":"w","header":["name=Content-Type,value=anNvbg==","name=Authorization,value=czNrcml0"]}`)
+	res := env.call(t, "proxmox_get_notification_endpoint", `{"name":"w","type":"webhook","raw":true}`)
+	eqStr(t, at(res, "header.0"), "name=Content-Type,value=anNvbg==")
+	eqStr(t, at(res, "header.1"), "name=Authorization,value="+notificationsRedacted)
+
+	env.mock.Reply("GET", `^/cluster/sdn/dns$`, `[{"dns":"p","key":"s3krit"}]`)
+	if text := resultText(callOn(t, env.mcp, "proxmox_api_request", `{"path":"/cluster/sdn/dns"}`)); strings.Contains(text, "s3krit") {
+		t.Error("the raw tool returned the PowerDNS key")
+	}
 }

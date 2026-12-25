@@ -81,7 +81,7 @@ func registerRaw(c *Context) {
 	}
 	// Appended, so the sentences above stay as they were.
 	if c.AllowWrites && !c.AllowDeletes {
-		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting or unlinking unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, realm sync that removes vanished users or ACLs, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
+		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting or unlinking unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, a storage's backup retention, replication jobs with remove_job, realm sync that removes vanished users or ACLs (or may, by the realm's defaults) and defaults that do, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
 	}
 	if !c.AllowWrites {
 		desc += " Remote storage scans (nfs, cifs, pbs, iscsi), query-url-metadata and ACME directory lookups make the node connect out, so they need write access."
@@ -175,7 +175,10 @@ func registerRaw(c *Context) {
 				return data, nil
 			}
 			// ACME plugin `data` is a KEY=value blob of DNS API credentials, which the field-name check can't see.
-			return proxmox.RedactSecrets(data, proxmox.RedactOptions{AcmePluginData: rawAcmeRe.MatchString(sent)}), nil
+			if rawAcmeRe.MatchString(sent) {
+				return proxmox.RedactSecrets(data, proxmox.RedactOptions{AcmePluginData: true}), nil
+			}
+			return proxmox.RedactSecrets(data, proxmox.RedactOptions{Keys: rawSecretKeys(sent)}), nil
 		},
 	})
 }
@@ -192,13 +195,13 @@ type rawRule struct {
 	reason string
 }
 
-// rawTouchesACMEPlugins reports whether the raw tool's path argument is an ACME plugin, whose
-// `data` holds DNS API credentials.
-func rawTouchesACMEPlugins(path string) bool {
+// rawSecretKeys are the parameters that hold a secret under a generic name for the raw tool's
+// path argument, however it's written.
+func rawSecretKeys(path string) []string {
 	if decoded, err := decodeURIComponent(path); err == nil {
 		path = decoded
 	}
-	return rawAcmeRe.MatchString(strings.TrimPrefix(rawSlashesRe.ReplaceAllString(path, "/"), "/api2/json"))
+	return proxmox.SecretParams(rawSlashesRe.ReplaceAllString(path, "/"))
 }
 
 func rawParamTrue(key string) func(*Obj) bool {
@@ -298,8 +301,28 @@ var rawRules = []rawRule{
 		reason: "makes the node fetch a URL of the caller's choosing"},
 }
 
+// rawSentParams is params without those that aren't sent, such as an empty list, for which
+// Proxmox uses its default.
+func rawSentParams(params *Obj) *Obj {
+	if params == nil {
+		return nil
+	}
+	sent := map[string]bool{}
+	for _, p := range proxmox.EncodeParams(params) {
+		sent[p.Key] = true
+	}
+	out := js.NewObj()
+	for _, k := range params.Keys() {
+		if sent[k] {
+			out.Set(k, params.Get(k))
+		}
+	}
+	return out
+}
+
 // rawMatchingRules returns the rules that apply to a request.
 func rawMatchingRules(method string, paths []string, params *Obj) []rawRule {
+	params = rawSentParams(params)
 	var out []rawRule
 	for _, r := range rawRules {
 		if (r.nonGET && method == "GET") || (r.when != nil && !r.when(params)) {

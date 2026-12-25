@@ -271,37 +271,68 @@ func storageVolumeStorage(a *Obj) (string, error) {
 	return js.Str(storage), nil
 }
 
-// guestDiskRe finds the owner in the name of a guest's disk: vm-100-disk-0, base-100-disk-0,
-// subvol-200-disk-0, or 100/vm-100-disk-0.qcow2 on a file-based storage.
-var guestDiskRe = regexp.MustCompile(`(?:^|[:/])(?:vm|base|subvol|basevol)-(\d+)-[^/]*$`)
+var (
+	guestDiskRe = regexp.MustCompile(`^(?:vm|base|subvol|basevol)-(\d+)-`)
+	vmidRe      = regexp.MustCompile(`^\d+$`)
+)
 
-// attachedVolumeRefusal refuses to delete a disk that its guest still uses. Proxmox deletes it
-// without looking at the guest's config. unusedN entries are detached, so they don't count.
-func (c *Context) attachedVolumeRefusal(ctx context.Context, storage, volume string) error {
-	m := guestDiskRe.FindStringSubmatch(volume)
-	if m == nil {
-		return nil
+// guestDisk returns the VMID that a volume belongs to ("" when it isn't a guest's), and an ID
+// that is the same for every way to write the volume: vm-100-disk-0 on block storage,
+// 100/vm-100-disk-0.qcow2 (or any file name) on file-based storage, and either after its base
+// image when it's a linked clone.
+func guestDisk(volid string) (vmid, id string) {
+	storage, name, _ := strings.Cut(volid, ":")
+	parts := strings.Split(name, "/")
+	id = parts[len(parts)-1]
+	if m := guestDiskRe.FindStringSubmatch(id); m != nil {
+		vmid = m[1]
 	}
+	if len(parts) > 1 && vmidRe.MatchString(parts[len(parts)-2]) {
+		vmid = parts[len(parts)-2]
+		id = vmid + "/" + id
+	}
+	return vmid, storage + ":" + id
+}
+
+// attachedVolume refuses to delete a disk that its guest still uses, because Proxmox deletes it
+// without looking at the guest's config. unusedN entries are detached, so they don't count. When
+// the guest uses a disk of the same name on another node's local storage, this one is a leftover
+// or a replica: that's allowed, with a note for the question.
+func (c *Context) attachedVolume(ctx context.Context, node, storage, volume string) (note string, err error) {
 	if !strings.Contains(volume, ":") {
 		volume = storage + ":" + volume
 	}
+	owner, disk := guestDisk(volume)
+	if owner == "" {
+		return "", nil
+	}
 	guests, err := c.Client.GetList(ctx, "/cluster/resources", js.O("type", "vm"))
 	if err != nil {
-		return err
+		return "", err
 	}
-	vmid := js.Num(m[1])
+	vmid := js.Num(owner)
 	if !slices.ContainsFunc(guests, func(r *Obj) bool { return js.Num(r.Get("vmid")) == vmid }) {
-		return nil // no such guest, or one this token can't see
+		return "", nil // no such guest, or one this token can't see
 	}
 	g, err := c.Client.ResolveGuest(ctx, vmid, "", "")
 	if err != nil {
-		return err
+		return "", err
+	}
+	if g.Node != node {
+		resources, err := c.Client.GetList(ctx, "/cluster/resources", js.O("type", "storage"))
+		if err != nil {
+			return "", err
+		}
+		entries := filterObjs(resources, func(r *Obj) bool { return r.Get("type") == "storage" && r.Get("storage") == storage })
+		if len(entries) > 0 && !slices.ContainsFunc(entries, func(r *Obj) bool { return js.Truthy(proxmox.Flag(r.Get("shared"))) }) {
+			return " " + guestLabel(g) + " may use a disk of the same name there, which isn't touched.", nil
+		}
 	}
 	config := c.guestConfig(ctx, g)
 	if config == nil {
 		current, err := c.Client.GetObj(ctx, c.Client.GuestPath(g)+"/config", nil)
 		if err != nil {
-			return fmt.Errorf("couldn't check whether %s still uses %s: %w", guestLabel(g), quoted(volume), err)
+			return "", fmt.Errorf("couldn't check whether %s still uses %s: %w", guestLabel(g), quoted(volume), err)
 		}
 		config = js.NewObj()
 		for _, k := range current.Keys() {
@@ -313,16 +344,27 @@ func (c *Context) attachedVolumeRefusal(ctx context.Context, storage, volume str
 			continue
 		}
 		for _, setting := range []any{config.ObjAt(k).Get("value"), config.ObjAt(k).Get("pending")} {
-			if used, _ := guestVolume(k, setting); used == volume {
-				how := "with proxmox_unlink_vm_disk"
-				if g.Type == "lxc" {
-					how = "with proxmox_update_container_config (a rootfs can't be detached)"
-				}
-				return fmt.Errorf("%s still uses %s as %s, so deleting it would break the guest; detach it first %s", guestLabel(g), quoted(volume), k, how)
+			used, _ := guestVolume(k, setting)
+			if k == "vmstate" && !js.Nullish(setting) {
+				used = js.Str(setting)
 			}
+			if used == "" {
+				continue
+			}
+			if _, same := guestDisk(used); same != disk {
+				continue
+			}
+			if k == "vmstate" {
+				return "", fmt.Errorf("%s holds the memory of %s, which is hibernated; deleting it would lose that", quoted(volume), guestLabel(g))
+			}
+			how := "with proxmox_unlink_vm_disk"
+			if g.Type == "lxc" {
+				how = "with proxmox_update_container_config (a rootfs can't be detached)"
+			}
+			return "", fmt.Errorf("%s still uses %s as %s, so deleting it would break the guest; detach it first %s", guestLabel(g), quoted(volume), k, how)
 		}
 	}
-	return nil
+	return "", nil
 }
 
 var importVolumeArg = Str().Min(1).D("Importable guest, e.g. \"esxi1:ha-datacenter/datastore1/web01/web01.vmx\" or \"local:import/appliance.ova\" (see proxmox_list_storage_content content=import)")
@@ -787,10 +829,13 @@ func registerStorage(c *Context) {
 			if err != nil {
 				return question{}, err
 			}
-			if err := c.attachedVolumeRefusal(ctx, storage, a.Str("volume")); err != nil {
+			note, err := c.attachedVolume(ctx, node, storage, a.Str("volume"))
+			if err != nil {
 				return question{}, err
 			}
-			return c.deleteVolumeQuestion(ctx, "volume", node, storage, a.Get("volume")), nil
+			q := c.deleteVolumeQuestion(ctx, "volume", node, storage, a.Get("volume"))
+			q.Text += note
+			return q, nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			node, err := c.node(ctx, a)
@@ -801,7 +846,7 @@ func registerStorage(c *Context) {
 			if err != nil {
 				return nil, err
 			}
-			if err := c.attachedVolumeRefusal(ctx, storage, a.Str("volume")); err != nil {
+			if _, err := c.attachedVolume(ctx, node, storage, a.Str("volume")); err != nil {
 				return nil, err
 			}
 			res, err := client.Delete(ctx, "/nodes/"+enc(node)+"/storage/"+enc(storage)+"/content/"+enc(a.Get("volume")), nil)

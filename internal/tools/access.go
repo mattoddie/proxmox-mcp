@@ -1266,7 +1266,7 @@ func registerAccess(c *Context) {
 					// Proxmox falls back to the realm's sync defaults, so check those.
 					cfg, err := client.GetObj(ctx, "/access/domains/"+enc(a.Get("realm")), nil)
 					if err != nil {
-						return nil, err
+						return nil, fmt.Errorf("Couldn't check whether the realm's sync defaults delete anything; pass remove_vanished='none' or 'properties' to go ahead without them: %w", err)
 					}
 					if syncDefaultsRemove(cfg.Get("sync-defaults-options")) {
 						return nil, errors.New("This realm's sync defaults remove vanished users, groups or ACLs, so every run of the job would, which needs delete access (PROXMOX_ALLOW_DELETES=true); pass remove_vanished='none' or 'properties'")

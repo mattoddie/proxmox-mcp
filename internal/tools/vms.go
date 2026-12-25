@@ -1754,14 +1754,17 @@ func registerVms(c *Context) {
 				}
 			}
 			upid, err := client.Delete(ctx, base, defined(js.O("purge", a.Get("purge"), "destroy-unreferenced-disks", a.Get("destroy_unreferenced_disks"), "skiplock", a.Get("skiplock"))))
-			var out *Obj
-			if err == nil {
-				out, err = runTask(ctx, client, upid, a.Get("wait"), refWith(g, "deleted", true))
-			}
-			if err != nil && stopping {
-				return nil, fmt.Errorf("VM %s was stopped but not deleted: %w", js.NumStr(g.VMID), err)
-			}
 			if err != nil {
+				if stopping {
+					return nil, fmt.Errorf("VM %s was stopped, but deleting it failed: %w", js.NumStr(g.VMID), err)
+				}
+				return nil, err
+			}
+			out, err := runTask(ctx, client, upid, a.Get("wait"), refWith(g, "deleted", true))
+			if err != nil {
+				if stopping {
+					return nil, fmt.Errorf("VM %s was stopped, but its deletion (task %s) failed or couldn't be confirmed: %w", js.NumStr(g.VMID), js.Str(upid), err)
+				}
 				return nil, err
 			}
 			return out, nil

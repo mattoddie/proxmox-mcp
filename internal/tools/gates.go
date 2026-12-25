@@ -76,13 +76,14 @@ func removesVanished(v any) bool {
 }
 
 // syncDefaultsRemove reports whether a realm's sync-defaults-options make a sync that doesn't
-// say otherwise delete users, groups or ACLs. purge is the older name for removing ACLs.
+// say otherwise delete users, groups or ACLs. full and purge are older options that
+// remove entries and ACLs.
 func syncDefaultsRemove(v any) bool {
 	if js.Nullish(v) {
 		return false
 	}
 	defaults := proxmox.ParsePropertyString(js.Str(v), "")
-	return removesVanished(defaults.Get("remove-vanished")) || paramTruthy(defaults.Get("purge"))
+	return removesVanished(defaults.Get("remove-vanished")) || paramTruthy(defaults.Get("full")) || paramTruthy(defaults.Get("purge"))
 }
 
 // setsPruning reports whether a storage's parameters make backup jobs without their own

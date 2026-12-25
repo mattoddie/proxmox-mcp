@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mattoddie/proxmox-mcp/internal/config"
+	"github.com/mattoddie/proxmox-mcp/internal/js"
 	"github.com/mattoddie/proxmox-mcp/internal/proxmox/proxmoxtest"
 )
 
@@ -374,4 +375,74 @@ func TestDeleteVMChecksBeforeStopping(t *testing.T) {
 		return proxmoxtest.Error(500, "unable to remove VM 100 - used in HA resources and purge parameter not set")
 	})
 	match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_vm", `{"vmid":100,"stop":true}`)), `(?s)stopped.*used in HA`)
+}
+
+// A disk of the same name on another node's local storage is a leftover or a replica: the
+// guest uses its own copy, which must not be detached for it.
+func TestDeleteVolumeOnAnotherNode(t *testing.T) {
+	env := startEnv(t)
+	mockConfirmDetails(env)
+	storages := func(shared string) {
+		env.mock.On("GET", `^/cluster/resources$`, func(_ *Obj, _ []string, r proxmoxtest.Request) any {
+			return js.MustParse(`[{"type":"qemu","vmid":101,"node":"pve2","name":"db","status":"stopped"},{"type":"storage","storage":"local-lvm","node":"pve1","shared":` + shared + `},{"type":"storage","storage":"local-lvm","node":"pve2","shared":` + shared + `}]`)
+		})
+	}
+	var asked []string
+	s := connectAnswering(t, env.client, toolOptions("all"), func(q string) *mcp.ElicitResult { asked = append(asked, q); return accept(true) })
+	const args = `{"node":"pve1","volume":"local-lvm:vm-101-disk-0"}`
+	storages("0")
+	if res := callOn(t, s, "proxmox_delete_volume", args); res.IsError {
+		t.Fatal(resultText(res))
+	}
+	if len(asked) != 1 || !strings.Contains(asked[0], `VM 101 "db" on node "pve2" may use a disk of the same name there`) {
+		t.Fatalf("asked %q", asked)
+	}
+	storages("1")
+	match(t, errorTextOf(t, callOn(t, s, "proxmox_delete_volume", args)), `VM 101 .*scsi0`)
+}
+
+// Proxmox accepts more than one ID for the same disk.
+func TestDeleteVolumeRecognisesOtherIDs(t *testing.T) {
+	env := startEnv(t)
+	env.mock.Reply("GET", `^/nodes/pve2/qemu/101/pending$`, `[{"key":"scsi0","value":"nas:100/base-100-disk-0.qcow2/101/vm-101-disk-0.qcow2"},{"key":"scsi1","value":"tank:base-100-disk-0/vm-101-disk-5"},{"key":"scsi2","value":"nas:101/imported.qcow2"},{"key":"vmstate","value":"nas:101/vm-101-state-suspend.raw"}]`)
+	for volume, want := range map[string]string{
+		"nas:101/vm-101-disk-0.qcow2":                           "scsi0",
+		"nas:100/base-100-disk-0.qcow2/101/vm-101-disk-0.qcow2": "scsi0",
+		"tank:vm-101-disk-5":                                    "scsi1",
+		"nas:101/imported.qcow2":                                "scsi2",
+		"nas:101/vm-101-state-suspend.raw":                      "hibernated",
+	} {
+		match(t, errorTextOf(t, callOn(t, env.mcp, "proxmox_delete_volume", `{"node":"pve2","volume":"`+volume+`"}`)), want, volume)
+	}
+	if res := callOn(t, env.mcp, "proxmox_delete_volume", `{"node":"pve2","volume":"nas:101/vm-101-disk-9.qcow2"}`); res.IsError {
+		t.Fatal(resultText(res))
+	}
+}
+
+// Dry runs don't ask, so the handlers check for themselves.
+func TestDryRunsRefuseToo(t *testing.T) {
+	env := startEnv(t)
+	mockConfirmDetails(env)
+	env.mock.Reply("GET", `^/nodes/pve1/qemu/100/pending$`, `[{"key":"protection","value":1}]`)
+	for _, tc := range []struct{ tool, args, want string }{
+		{"proxmox_delete_volume", `{"node":"pve2","volume":"local-lvm:vm-101-disk-0","dry_run":true}`, `scsi0`},
+		{"proxmox_delete_backup", `{"node":"pve1","volid":"local-lvm:vm-100-disk-0","dry_run":true}`, `not a backup`},
+		{"proxmox_delete_vm", `{"vmid":100,"stop":true,"dry_run":true}`, `protected`},
+	} {
+		match(t, errorTextOf(t, callOn(t, env.mcp, tc.tool, tc.args)), tc.want, tc.tool)
+	}
+}
+
+// Losing sight of an accepted delete doesn't mean that the VM is still there.
+func TestDeleteVMUnconfirmed(t *testing.T) {
+	env := startEnv(t)
+	env.mock.Reply("POST", `^/nodes/pve1/qemu/100/status/stop$`, env.mock.Upid("pve1", "qmstop", "100"))
+	upid := env.mock.Upid("pve1", "qmdestroy", "100")
+	env.mock.Reply("DELETE", `^/nodes/pve1/qemu/100$`, upid)
+	env.mock.On("GET", `/tasks/.*qmdestroy.*/status$`, func(*Obj, []string, proxmoxtest.Request) any { return proxmoxtest.Error(596, "no route to host") })
+	text := errorTextOf(t, callOn(t, env.mcp, "proxmox_delete_vm", `{"vmid":100,"stop":true}`))
+	match(t, text, `(?s)stopped.*couldn't be confirmed.*no route to host`)
+	if !strings.Contains(text, upid) || strings.Contains(text, "not deleted") {
+		t.Fatal(text)
+	}
 }

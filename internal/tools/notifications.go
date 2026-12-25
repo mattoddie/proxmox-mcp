@@ -237,7 +237,8 @@ func registerNotifications(c *Context) {
 				if e.Truthy("secret") {
 					out.Set("secret", notificationsDecodePairs(e.Get("secret"), true))
 				}
-				return proxmox.RedactSecrets(out), nil
+				// The headers are done above; RedactSecrets would hide every one.
+				return proxmox.RedactSecrets(out).(*Obj).Set("header", header), nil
 			}
 			out := js.O("type", typ).Assign(notificationsRedactEndpoint(e))
 			out.Set("disable", js.Undef)

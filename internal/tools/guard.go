@@ -101,8 +101,8 @@ func (l *auditLog) record(tool string, raw json.RawMessage, state *guarded, call
 		}
 	}
 	secrets := state.secrets
-	if o, ok := args.(*Obj); ok && tool == "proxmox_api_request" && rawTouchesACMEPlugins(o.Str("path")) {
-		secrets = append([]string{"data"}, secrets...)
+	if o, ok := args.(*Obj); ok && tool == "proxmox_api_request" {
+		secrets = append(rawSecretKeys(o.Str("path")), secrets...)
 	}
 	requests := []any{}
 	for _, r := range call.Sent() {
