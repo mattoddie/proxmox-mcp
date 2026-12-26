@@ -177,7 +177,7 @@ The docs are also published at **[mcp.mattoddie.dev/proxmox/docs](https://mcp.ma
 | 🩹 [Troubleshooting](docs/troubleshooting.md) | Common errors and how to fix them |
 | 🛠️ [Development](docs/development.md) | Architecture, adding a tool, testing |
 
-On your phone? [Proxly](https://proxly.mattoddie.dev) is a free Proxmox VE app for iPhone by the same author: monitor nodes, VMs and containers, start and stop guests, and take snapshots and backups without reaching for a laptop.
+On your phone? [Proxly](https://proxly.mattoddie.dev) is a free Proxmox VE app for iPhone by the same author: monitor nodes, VMs and containers, start and stop guests, and take snapshots and backups without reaching for a laptop. [Managing Proxmox from an iPhone, securely](https://mattoddie.dev/homelab/proxmox-from-an-iphone/) explains how it handles self-signed certificates, API tokens and secrets.
 
 ## Contributing
 
