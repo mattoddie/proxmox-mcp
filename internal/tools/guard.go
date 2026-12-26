@@ -100,6 +100,10 @@ func (l *auditLog) record(tool string, raw json.RawMessage, state *guarded, call
 			args = parsed
 		}
 	}
+	secrets := state.secrets
+	if o, ok := args.(*Obj); ok && tool == "proxmox_api_request" {
+		secrets = append(rawSecretKeys(o.Str("path")), secrets...)
+	}
 	requests := []any{}
 	for _, r := range call.Sent() {
 		requests = append(requests, js.O("method", r.Method, "path", r.Path, "status", ifThen(r.Status != 0, r.Status)))
@@ -108,7 +112,7 @@ func (l *auditLog) record(tool string, raw json.RawMessage, state *guarded, call
 		"time", time.Now().UTC().Format("2006-01-02T15:04:05.000Z07:00"),
 		"tool", tool,
 		"dry_run", state.dryRun,
-		"arguments", proxmox.RedactSecrets(args, proxmox.RedactOptions{Keys: state.secrets}),
+		"arguments", proxmox.RedactSecrets(args, proxmox.RedactOptions{Keys: secrets}),
 		"requests", requests,
 	)
 	if p, _ := call.Intercepted(); p != nil {

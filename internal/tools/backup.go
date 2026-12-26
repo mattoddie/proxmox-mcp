@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -226,6 +227,14 @@ func backupStorageOf(volid string) (string, error) {
 		return "", proxmox.Errorf("Not a volume ID: %s (expected storage:path, see proxmox_list_backups)", volid)
 	}
 	return volid[:i], nil
+}
+
+// notBackupRefusal refuses a volume that isn't a backup: the API deletes any kind of volume.
+func notBackupRefusal(volid string) error {
+	if _, name, isVolid := strings.Cut(volid, ":"); isVolid && !strings.HasPrefix(name, "backup/") {
+		return fmt.Errorf("%s is not a backup (see proxmox_list_backups); to delete another volume use proxmox_delete_volume", quoted(volid))
+	}
+	return nil
 }
 
 // backupNodeForStorage picks a node that can reach storage: the given node, else any online
@@ -480,12 +489,13 @@ func registerBackup(c *Context) {
 			wg.Add(1)
 			go func(i int, node string, params *Obj) {
 				defer wg.Done()
+				vmids := ifThen(params.Truthy("vmid"), backupVmidList(params.Get("vmid")))
 				upid, err := client.Post(ctx, "/nodes/"+enc(node)+"/vzdump", params)
 				if err != nil {
 					errs[i] = err
+					results[i] = js.O("node", node, "vmids", vmids, "status", "failed", "error", errMessage(err))
 					return
 				}
-				vmids := ifThen(params.Truthy("vmid"), backupVmidList(params.Get("vmid")))
 				res, err := runTask(ctx, client, upid, wait, proxmox.C("node", node, "vmids", vmids, "all", ifThen(params.Truthy("all"), true), "pool", params.Get("pool")))
 				if err != nil {
 					results[i] = js.O("node", node, "vmids", vmids, "status", "failed", "error", errMessage(err))
@@ -495,10 +505,9 @@ func registerBackup(c *Context) {
 			}(i, p.node, p.params)
 		}
 		wg.Wait()
-		for _, err := range errs {
-			if err != nil {
-				return nil, err
-			}
+		// The nodes that did start keep their results. A dry run stops every request.
+		if len(errs) > 0 && !slices.Contains(errs, nil) {
+			return nil, errs[0]
 		}
 		return results, nil
 	}
@@ -1229,6 +1238,9 @@ func registerBackup(c *Context) {
 		Delete:      true,
 		Input:       []Prop{P("volid", backupVolidArg), P("node", backupNodeArg), P("wait", waitArg)},
 		Confirm: func(ctx context.Context, a *Obj) (question, error) {
+			if err := notBackupRefusal(a.Str("volid")); err != nil {
+				return question{}, err
+			}
 			storage, err := backupStorageOf(a.Str("volid"))
 			if err != nil {
 				return question{}, err
@@ -1240,6 +1252,9 @@ func registerBackup(c *Context) {
 			return c.deleteVolumeQuestion(ctx, "backup", node, storage, a.Get("volid")), nil
 		},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
+			if err := notBackupRefusal(a.Str("volid")); err != nil {
+				return nil, err
+			}
 			storage, err := backupStorageOf(a.Str("volid"))
 			if err != nil {
 				return nil, err

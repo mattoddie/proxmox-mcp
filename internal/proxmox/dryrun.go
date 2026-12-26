@@ -10,6 +10,7 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -190,7 +191,12 @@ var controlParams = map[string]bool{"digest": true, "delete": true, "revert": tr
 func (i *Intercepted) Preview() *js.Obj {
 	send := js.O("method", i.Method, "path", i.Path)
 	out := js.O("dry_run", true, "would_send", send)
-	opt := RedactOptions{Keys: i.Secrets}
+	path, err := url.PathUnescape(i.Path)
+	if err != nil {
+		path = i.Path
+	}
+	secrets := append(SecretParams(path), i.Secrets...)
+	opt := RedactOptions{Keys: secrets}
 	if i.Params != nil && i.Params.Len() > 0 {
 		send.Set("params", RedactSecrets(i.Params, opt))
 	}
@@ -202,7 +208,7 @@ func (i *Intercepted) Preview() *js.Obj {
 		return out
 	}
 	if i.ConfigPath() {
-		out.Set("changes", diff(i.Current, i.Params, i.Secrets))
+		out.Set("changes", diff(i.Current, i.Params, secrets))
 	}
 	return out
 }
@@ -241,11 +247,11 @@ func diff(current, params *js.Obj, secrets []string) *js.Obj {
 		if v := params.Get(k); len(sent[k]) == 1 {
 			toVal = v
 		}
-		out.Set(k, change(secret(k), from, toVal))
+		out.Set(k, change(k, secret(k), from, toVal))
 	}
 	for _, k := range strings.FieldsFunc(js.Str(or(params.Get("delete"), "")), func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
 		if from := current.Get(k); !js.IsUndef(from) && !out.Has(k) {
-			out.Set(k, change(secret(k), from, nil))
+			out.Set(k, change(k, secret(k), from, nil))
 		}
 	}
 	return out
@@ -270,7 +276,7 @@ func wireValue(v any) string {
 	return js.Str(v)
 }
 
-func change(secret bool, from, to any) *js.Obj {
+func change(key string, secret bool, from, to any) *js.Obj {
 	if js.IsUndef(from) {
 		from = nil
 	}
@@ -282,5 +288,6 @@ func change(secret bool, from, to any) *js.Obj {
 			to = Redacted
 		}
 	}
-	return js.O("from", from, "to", to)
+	redacted := func(v any) any { return RedactSecrets(js.O(key, v)).(*js.Obj).Get(key) }
+	return js.O("from", redacted(from), "to", redacted(to))
 }

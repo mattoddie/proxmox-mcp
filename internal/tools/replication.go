@@ -274,6 +274,9 @@ func registerReplication(c *Context) {
 			if err != nil {
 				return nil, err
 			}
+			if params.Has("remove_job") {
+				return nil, errors.New("remove_job deletes the replication job, and its copy on the target node; use proxmox_delete_replication_job")
+			}
 			var existing *Obj
 			if a.Truthy("id") {
 				for _, j := range jobs {

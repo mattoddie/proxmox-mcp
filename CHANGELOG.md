@@ -6,8 +6,23 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+If you use the [audit log](docs/configuration.md#audit-log), check it for the secrets listed under Security before you share it, and change any that others could have read.
+
+### Security
+
+- With writes on and deletes off, some settings could still make Proxmox delete things. These now need `PROXMOX_ALLOW_DELETES`, in the curated tools and the raw API tool:
+  - `remove_job` on a replication job, which removes the job and can remove its copy on the target node. `proxmox_save_replication_job` no longer takes it in `extra` at all: use `proxmox_delete_replication_job`, which asks you first.
+  - A storage's retention (`prune_backups`, unless it's `keep_all`), by which backup jobs without their own retention delete older backups.
+  - A realm's `sync_defaults_options` that remove vanished entries or ACLs, and sync jobs that would go by them. Creating a job for such a realm works without delete access if you pass `remove_vanished`, such as `none`. This includes the older `full` and `purge` options.
+  - Through the raw tool, realm syncs and new sync jobs without `remove-vanished`, because the realm's defaults may remove users. An empty list no longer counts as setting `remove-vanished`, or `remove` for backups.
+- The audit log and dry runs no longer show secrets inside other values. The audit log could hold a webhook's `headers` and `secrets`, the key in a realm's `tfa`, a password in a storage's mount `options` and, through the raw tool, the API token in `target-endpoint` and ACME plugin credentials, a certificate's private key, the subscription key, a PowerDNS API key and two-factor secrets. Dry runs could show a webhook's headers (base64-encoded), the `tfa` key and those raw tool values. The raw tool's results no longer show a PowerDNS API key either.
+- `proxmox_delete_backup` now only deletes backups. Before, it deleted any volume, including a guest's disk, even with `proxmox_delete_volume` turned off.
+
 ### Fixed
 
+- `proxmox_delete_volume` refuses a disk that's attached to the guest it belongs to. Its description said Proxmox does this, but Proxmox deletes the disk. Detached disks (`unusedN`) and leftovers on another node's local storage can still be deleted, and a guest your API token can't see can't be checked.
+- `proxmox_delete_vm` with `stop` no longer stops a protected VM that Proxmox then refuses to delete. If the delete fails for another reason, the error says the VM was stopped.
+- `proxmox_backup_guests` and `proxmox_run_backup_job` report the nodes that worked when another node can't start its backup. Before, you only got the error.
 - The question `proxmox_prune_backups` asks names every backup that would be deleted. Before, it named the first 10 and only counted the rest.
 
 ## [0.8.0] - 2026-12-25

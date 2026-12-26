@@ -448,3 +448,22 @@ func TestBackupTools(t *testing.T) {
 		eqAt(t, sub, "items.0", `{"name":"hosts","path":"/drive-scsi0.img.fidx/part/1/etc/hosts","type":"f","size":"200 B","mtime":"2025-01-01T02:00:00.000Z"}`)
 	})
 }
+
+// One node refusing a backup must not hide the ones that ran on the others.
+func TestBackupGuestsReportsNodesThatFail(t *testing.T) {
+	env := startEnv(t)
+	env.mock.Reply("POST", `^/nodes/pve1/vzdump$`, env.mock.Upid("pve1", "vzdump", "100"))
+	env.mock.On("POST", `^/nodes/pve2/vzdump$`, func(*Obj, []string, proxmoxtest.Request) any { return proxmoxtest.Error(596, "no route to host") })
+	res := env.call(t, "proxmox_backup_guests", `{"vmids":[100,101],"storage":"local"}`)
+	eqAt(t, res, "status", "partially failed")
+	for _, task := range js.Objs(at(res, "tasks").([]any)) {
+		if task.Get("node") == "pve2" {
+			eqAt(t, task, "status", "failed")
+			match(t, task.Get("error"), "no route to host")
+		} else {
+			eqAt(t, task, "status", "ok")
+		}
+	}
+	// When nothing started, it's an error.
+	match(t, env.errorText(t, "proxmox_backup_guests", `{"vmids":[101],"storage":"local"}`), "no route to host")
+}

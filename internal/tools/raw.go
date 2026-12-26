@@ -81,7 +81,7 @@ func registerRaw(c *Context) {
 	}
 	// Appended, so the sentences above stay as they were.
 	if c.AllowWrites && !c.AllowDeletes {
-		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting or unlinking unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, realm sync that removes vanished users or ACLs, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
+		desc += " Requests that destroy data without DELETE are refused too: wiping or initialising disks, restoring over a guest (force), deleting or unlinking unusedN volumes, removing VM disks or unlink with force, vzdump or backup jobs that prune old backups, a storage's backup retention, replication jobs with remove_job, realm sync that removes vanished users or ACLs (or may, by the realm's defaults) and defaults that do, move_disk/move_volume with delete, purge or destroy-unreferenced-disks, and remote_migrate."
 	}
 	if !c.AllowWrites {
 		desc += " Remote storage scans (nfs, cifs, pbs, iscsi), query-url-metadata and ACME directory lookups make the node connect out, so they need write access."
@@ -175,7 +175,10 @@ func registerRaw(c *Context) {
 				return data, nil
 			}
 			// ACME plugin `data` is a KEY=value blob of DNS API credentials, which the field-name check can't see.
-			return proxmox.RedactSecrets(data, proxmox.RedactOptions{AcmePluginData: rawAcmeRe.MatchString(sent)}), nil
+			if rawAcmeRe.MatchString(sent) {
+				return proxmox.RedactSecrets(data, proxmox.RedactOptions{AcmePluginData: true}), nil
+			}
+			return proxmox.RedactSecrets(data, proxmox.RedactOptions{Keys: rawSecretKeys(sent)}), nil
 		},
 	})
 }
@@ -190,6 +193,15 @@ type rawRule struct {
 	when   func(p *Obj) bool
 	gate   Gate
 	reason string
+}
+
+// rawSecretKeys are the parameters that hold a secret under a generic name for the raw tool's
+// path argument, however it's written.
+func rawSecretKeys(path string) []string {
+	if decoded, err := decodeURIComponent(path); err == nil {
+		path = decoded
+	}
+	return proxmox.SecretParams(rawSlashesRe.ReplaceAllString(path, "/"))
 }
 
 func rawParamTrue(key string) func(*Obj) bool {
@@ -245,8 +257,28 @@ var rawRules = []rawRule{
 		return p.Present("prune-backups") || paramTruthy(p.Get("remove")) || deletesKey(p.Get("delete"), "remove", "prune-backups")
 	}, gate: Delete,
 		reason: "sets a backup job to prune older backups"},
+	// Backup jobs without their own retention prune by the storage's.
+	{path: regexp.MustCompile(`(?i)^/storage(/[^/]+)?/?$`), nonGET: true, when: setsPruning, gate: Delete,
+		reason: "changes the storage's backup retention, by which backup jobs delete older backups"},
+	// remove_job is how Proxmox deletes a replication job, with its copy on the target node.
+	{path: regexp.MustCompile(`(?i)^/cluster/replication(/[^/]+)?/?$`), nonGET: true, when: rawParamSet("remove_job"), gate: Delete,
+		reason: "removes the replication job, and with remove_job=full its copy on the target node"},
 	// Realm sync with remove-vanished entry or acl deletes users, groups and ACLs that are no
-	// longer in the directory.
+	// longer in the directory. Without remove-vanished it goes by the realm's defaults, which
+	// can say so too.
+	{path: regexp.MustCompile(`(?i)^/access/domains(/[^/]+)?/?$`), nonGET: true, when: func(p *Obj) bool {
+		return syncDefaultsRemove(p.Get("sync-defaults-options"))
+	}, gate: Delete,
+		reason: "makes realm syncs remove vanished users, groups or ACLs by default"},
+	{path: regexp.MustCompile(`(?i)^/access/domains/[^/]+/sync/?$`), nonGET: true, when: func(p *Obj) bool {
+		return !p.Present("remove-vanished") && !paramTruthy(p.Get("dry-run"))
+	}, gate: Delete,
+		reason: "removes vanished users, groups or ACLs if the realm's defaults say so (pass remove-vanished=none to keep them)"},
+	{path: regexp.MustCompile(`(?i)^/cluster/jobs/realm-sync/[^/]+/?$`), nonGET: true, when: func(p *Obj) bool {
+		// Only creating a job names the realm.
+		return (p.Present("realm") && !p.Present("remove-vanished")) || deletesKey(p.Get("delete"), "remove-vanished")
+	}, gate: Delete,
+		reason: "makes the job remove vanished users, groups or ACLs if the realm's defaults say so (pass remove-vanished=none to keep them)"},
 	{path: regexp.MustCompile(`(?i)^/(access/domains/[^/]+/sync|cluster/jobs/realm-sync/[^/]+)/?$`), nonGET: true, when: func(p *Obj) bool {
 		return removesVanished(p.Get("remove-vanished")) && !paramTruthy(p.Get("dry-run"))
 	}, gate: Delete,
@@ -269,8 +301,28 @@ var rawRules = []rawRule{
 		reason: "makes the node fetch a URL of the caller's choosing"},
 }
 
+// rawSentParams is params without those that aren't sent, such as an empty list, for which
+// Proxmox uses its default.
+func rawSentParams(params *Obj) *Obj {
+	if params == nil {
+		return nil
+	}
+	sent := map[string]bool{}
+	for _, p := range proxmox.EncodeParams(params) {
+		sent[p.Key] = true
+	}
+	out := js.NewObj()
+	for _, k := range params.Keys() {
+		if sent[k] {
+			out.Set(k, params.Get(k))
+		}
+	}
+	return out
+}
+
 // rawMatchingRules returns the rules that apply to a request.
 func rawMatchingRules(method string, paths []string, params *Obj) []rawRule {
+	params = rawSentParams(params)
 	var out []rawRule
 	for _, r := range rawRules {
 		if (r.nonGET && method == "GET") || (r.when != nil && !r.when(params)) {

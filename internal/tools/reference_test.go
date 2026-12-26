@@ -183,7 +183,10 @@ var securityNotes = map[string][2]string{
 	"proxmox_run_backup_job":        {"Note that with remove_old (the default) old backups are pruned per the job's retention.", "With delete access (PROXMOX_ALLOW_DELETES), old backups are pruned per the job's retention when the job has remove_old (the default); without it the run doesn't prune."},
 	"proxmox_backup_guests":         {"as a side effect. ", "as a side effect. Pruning (retention, remove_old=true) deletes backups and needs delete access (PROXMOX_ALLOW_DELETES); without it remove_old defaults to false. "},
 	"proxmox_sync_realm":            {"", " remove_vanished with entry or acl (given or from the realm's defaults) deletes users, groups or ACLs and needs delete access (PROXMOX_ALLOW_DELETES) unless dry_run=true."},
-	"proxmox_save_realm_sync_job":   {"", " remove_vanished with entry or acl needs delete access (PROXMOX_ALLOW_DELETES)."},
+	"proxmox_save_storage":          {"", " Backup jobs without their own retention delete older backups by the storage's, so changing prune_backups to anything but keep_all needs delete access (PROXMOX_ALLOW_DELETES)."},
+	"proxmox_save_realm":            {"", " sync_defaults_options that remove vanished entries or ACLs need delete access (PROXMOX_ALLOW_DELETES)."},
+	"proxmox_delete_volume":         {"Disks still referenced by a guest config can't be deleted; detach them first.", "Disks attached to the guest they belong to are refused: detach them first (proxmox_unlink_vm_disk), then delete them here or as the guest's unusedN entry. Proxmox doesn't check this itself, and a guest this token can't see can't be checked."},
+	"proxmox_save_realm_sync_job":   {"", " remove_vanished with entry or acl (given or from the realm's defaults) needs delete access (PROXMOX_ALLOW_DELETES)."},
 }
 
 // listTools returns the tools a server with opts lists, by name, with their schemas decoded

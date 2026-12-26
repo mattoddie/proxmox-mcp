@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mattoddie/proxmox-mcp/internal/js"
+	"github.com/mattoddie/proxmox-mcp/internal/proxmox"
 )
 
 // Shared checks for request parameters that need more than the tool's own access level. The
@@ -72,6 +73,30 @@ func removesVanished(v any) bool {
 		}
 	}
 	return false
+}
+
+// syncDefaultsRemove reports whether a realm's sync-defaults-options make a sync that doesn't
+// say otherwise delete users, groups or ACLs. full and purge are older options that
+// remove entries and ACLs.
+func syncDefaultsRemove(v any) bool {
+	if js.Nullish(v) {
+		return false
+	}
+	defaults := proxmox.ParsePropertyString(js.Str(v), "")
+	return removesVanished(defaults.Get("remove-vanished")) || paramTruthy(defaults.Get("full")) || paramTruthy(defaults.Get("purge"))
+}
+
+// setsPruning reports whether a storage's parameters make backup jobs without their own
+// retention delete older backups: any retention but keep-all, or removing the setting, which
+// brings back the node's default. maxfiles is its older name.
+func setsPruning(p *Obj) bool {
+	if p.Present("maxfiles") || deletesKey(p.Get("delete"), "prune-backups", "maxfiles") {
+		return true
+	}
+	if !p.Present("prune-backups") {
+		return false
+	}
+	return !paramTruthy(proxmox.ParsePropertyString(js.Str(p.Get("prune-backups")), "").Get("keep-all"))
 }
 
 // checkGuestConfigGates guards guest config parameters that reach beyond a plain config write:

@@ -237,7 +237,8 @@ func registerNotifications(c *Context) {
 				if e.Truthy("secret") {
 					out.Set("secret", notificationsDecodePairs(e.Get("secret"), true))
 				}
-				return proxmox.RedactSecrets(out), nil
+				// The headers are done above; RedactSecrets would hide every one.
+				return proxmox.RedactSecrets(out).(*Obj).Set("header", header), nil
 			}
 			out := js.O("type", typ).Assign(notificationsRedactEndpoint(e))
 			out.Set("disable", js.Undef)
@@ -282,6 +283,8 @@ func registerNotifications(c *Context) {
 			P("digest", digestArg),
 			P("extra", extraArg),
 		},
+		// Headers often carry a token. header and secret are what Proxmox calls them.
+		Secrets: []string{"headers", "header", "secrets", "secret"},
 		Handler: func(ctx context.Context, a *Obj) (any, error) {
 			t := a.Str("type")
 			mail := t == "sendmail" || t == "smtp"
