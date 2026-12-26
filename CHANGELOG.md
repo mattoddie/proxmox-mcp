@@ -8,6 +8,8 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [0.8.1] - 2026-12-26
 
+This release closes ways to delete things with `PROXMOX_ALLOW_DELETES` off, and keeps more secrets out of the audit log. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
+
 If you use the [audit log](docs/configuration.md#audit-log), check it for the secrets listed under Security before you share it, and change any that others could have read.
 
 ### Security
