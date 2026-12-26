@@ -6,6 +6,10 @@ For proxmox-mcp, the "public API" is the set of tool names, their arguments, the
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-26
+
+This release closes ways to delete things with `PROXMOX_ALLOW_DELETES` off, and keeps more secrets out of the audit log. proxmox-mcp still has 319 tools (157 read, 110 write, 45 delete and 7 exec) and 8 prompts.
+
 If you use the [audit log](docs/configuration.md#audit-log), check it for the secrets listed under Security before you share it, and change any that others could have read.
 
 ### Security
@@ -248,7 +252,8 @@ These changes align tool, argument and setting names with the other mattoddie MC
 - Multi-arch Docker image (`linux/amd64`, `linux/arm64`) published to GHCR on each release, with SBOM and provenance attestation.
 - Documentation, including a tool reference generated from the code.
 
-[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/mattoddie/proxmox-mcp/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/mattoddie/proxmox-mcp/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.4...v0.8.0
 [0.7.4]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.3...v0.7.4
 [0.7.3]: https://github.com/mattoddie/proxmox-mcp/compare/v0.7.2...v0.7.3
