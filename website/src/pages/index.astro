@@ -525,6 +525,18 @@ const brewConnectSnippet = `claude mcp add proxmox \\
       </section>
     </main>
 
+    <section class="posts" aria-label="From the blog">
+      <div class="wrap posts-grid">
+        <a class="more-servers-card" href="https://mattoddie.dev/homelab/proxmox-from-an-iphone/">
+          <span class="more-servers-text">
+            <span class="more-servers-title">Managing Proxmox from an iPhone, securely</span>
+            <span class="more-servers-desc">How Proxly, my iPhone app for Proxmox VE, handles self-signed certificates, API tokens and secrets.</span>
+          </span>
+          <span class="more-servers-go">Read the post</span>
+        </a>
+      </div>
+    </section>
+
     <section class="more-servers" aria-label="More MCP servers">
       <div class="wrap">
         <a class="more-servers-card" href="https://mcp.mattoddie.dev/">
@@ -1044,6 +1056,9 @@ const brewConnectSnippet = `claude mcp add proxmox \\
       .more-servers-go { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #fda4af; white-space: nowrap; }
       .more-servers-go svg { width: 13px; height: 13px; }
       .more-servers-card:hover .more-servers-go { text-decoration: underline; }
+
+      /* Posts on mattoddie.dev, in the same cards as More servers */
+      .posts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }
 
       .footer { border-top: 1px solid var(--line); padding: 36px 0 calc(36px + env(safe-area-inset-bottom, 0px)); background: var(--bg-2); }
       .foot-inner { display: grid; gap: 14px; }
